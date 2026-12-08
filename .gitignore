@@ -24,4 +24,4 @@ build/
 dist/
 *.egg-info/
 *.spec
-!packaging/claude-pet.spec
+!packaging/usage-pet.spec

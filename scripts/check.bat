@@ -1,19 +1,21 @@
 @echo off
-rem Purpose: Run the desktop pet environment and integration self-check.
+rem Purpose: Run the Usage Pet environment and integration self-check.
 chcp 65001 >nul
-if exist "%~dp0claude-pet-cli.exe" (
-    cd /d "%~dp0"
-    "%~dp0claude-pet-cli.exe" check %*
-    echo.
-    pause
-    exit /b 0
-)
-if exist "%~dp0..\claude-pet-cli.exe" (
-    cd /d "%~dp0.."
-    "%~dp0..\claude-pet-cli.exe" check %*
-    echo.
-    pause
-    exit /b 0
+for %%E in (usage-pet-cli.exe claude-pet-cli.exe) do (
+    if exist "%~dp0%%E" (
+        cd /d "%~dp0"
+        "%~dp0%%E" check %*
+        echo.
+        pause
+        exit /b 0
+    )
+    if exist "%~dp0..\%%E" (
+        cd /d "%~dp0.."
+        "%~dp0..\%%E" check %*
+        echo.
+        pause
+        exit /b 0
+    )
 )
 where python >nul 2>&1
 if errorlevel 1 goto nopython

@@ -1,0 +1,48 @@
+name: 🐛 Bug 反馈 / Bug Report
+description: 反馈异常、崩溃或显示问题（建议附上「⚙ 设置 → 📋 复制诊断」里的自动脱敏信息）
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！提交前请先确认已升级到 [最新版本](https://github.com/xShadowMoon/usage-pet/releases/latest)。
+        💡 强烈建议在软件内点 **⚙ 设置 → 💾 系统与更新 → 📋 复制诊断**，把已自动脱敏的诊断信息粘在下方，能帮我们秒定位问题！
+
+  - type: input
+    id: version
+    attributes:
+      label: 软件版本 / Usage Pet Version
+      placeholder: "例如：v1.0.0（一键安装版 / 绿色便携版 / 源码运行）"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: 操作系统 / OS
+      options:
+        - Windows 11
+        - Windows 10
+        - macOS
+        - Linux
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述与复现步骤 / Description & Steps to Reproduce
+      placeholder: |
+        1. 我做了什么操作...
+        2. 预期应该怎样...
+        3. 实际发生了什么（如有报错截图可直接拖进来）...
+    validations:
+      required: true
+
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: 脱敏诊断信息（可选，但非常有帮助）/ Redacted Diagnostics
+      description: 打开 ⚙ 设置 → 系统与更新 → 点击「📋 复制诊断」，粘贴到这里（已自动隐藏密钥）。
+      render: text

@@ -24,7 +24,7 @@ from PySide6.QtCore import QObject, Signal
 from .common import APP_DIR, APP_VERSION, DATA_DIR, GITHUB_REPO, make_url_opener
 
 _VER_RE = re.compile(r"(\d+)\.(\d+)(?:\.(\d+))?(?:\.(\d+))?")
-_UA = f"claude-pet/{APP_VERSION}"
+_UA = f"usage-pet/{APP_VERSION}"
 
 
 def parse_version(text):
@@ -280,10 +280,12 @@ try {{
     }}
 
     # 2. 确认可执行文件与 Python 运行库已彻底释放锁，否则绝不破坏旧目录
-    $exeDst = Join-Path $Dst 'claude-pet.exe'
     $pyDll = Join-Path (Join-Path $Dst '_internal') 'python312.dll'
-    if (-not (Wait-Unlocked $exeDst 15)) {{
-        throw "claude-pet.exe is still locked, aborting update safely"
+    foreach ($exeName in @('usage-pet.exe', 'claude-pet.exe')) {{
+        $candExe = Join-Path $Dst $exeName
+        if (-not (Wait-Unlocked $candExe 15)) {{
+            throw "$exeName is still locked, aborting update safely"
+        }}
     }}
     if (-not (Wait-Unlocked $pyDll 15)) {{
         throw "_internal\\python312.dll is still locked, aborting update safely"
@@ -294,12 +296,11 @@ try {{
         Remove-Item -LiteralPath $Rollback -Recurse -Force -ErrorAction SilentlyContinue
     }}
     New-Item -ItemType Directory -Path $Rollback -Force | Out-Null
-    if (Test-Path -LiteralPath $exeDst) {{
-        Copy-FileRetry $exeDst (Join-Path $Rollback 'claude-pet.exe')
-    }}
-    $cliDst = Join-Path $Dst 'claude-pet-cli.exe'
-    if (Test-Path -LiteralPath $cliDst) {{
-        Copy-FileRetry $cliDst (Join-Path $Rollback 'claude-pet-cli.exe')
+    foreach ($binName in @('usage-pet.exe', 'usage-pet-cli.exe', 'claude-pet.exe', 'claude-pet-cli.exe')) {{
+        $binDst = Join-Path $Dst $binName
+        if (Test-Path -LiteralPath $binDst) {{
+            Copy-FileRetry $binDst (Join-Path $Rollback $binName)
+        }}
     }}
     if (Test-Path -LiteralPath (Join-Path $Dst '_internal')) {{
         Write-Log "Backing up _internal for rollback safety..."
@@ -338,10 +339,14 @@ try {{
         Copy-FileRetry $_.FullName (Join-Path $Dst $_.Name)
     }}
 
-    # 4. 等待文件系统与杀软扫描稳定后重启新版桌宠
+    # 4. 等待文件系统与杀软扫描稳定后重启新版桌宠（优先 usage-pet.exe，兼容旧版 claude-pet.exe）
     Start-Sleep -Milliseconds 800
-    Write-Log "Launching updated claude-pet.exe..."
-    Start-Process -FilePath $exeDst -WorkingDirectory $Dst
+    $launchExe = Join-Path $Dst 'usage-pet.exe'
+    if (-not (Test-Path -LiteralPath $launchExe)) {{
+        $launchExe = Join-Path $Dst 'claude-pet.exe'
+    }}
+    Write-Log "Launching updated $launchExe..."
+    Start-Process -FilePath $launchExe -WorkingDirectory $Dst
 
     # 5. 清理临时解压与回滚目录
     Remove-Item -LiteralPath $Src -Recurse -Force -ErrorAction SilentlyContinue
@@ -363,9 +368,12 @@ try {{
             Write-Log "Rollback failed: $($_.Exception.Message)"
         }}
     }}
-    $exeFallback = Join-Path $Dst 'claude-pet.exe'
-    if (Test-Path -LiteralPath $exeFallback) {{
-        Start-Process -FilePath $exeFallback -WorkingDirectory $Dst -ErrorAction SilentlyContinue
+    foreach ($fbName in @('usage-pet.exe', 'claude-pet.exe')) {{
+        $exeFallback = Join-Path $Dst $fbName
+        if (Test-Path -LiteralPath $exeFallback) {{
+            Start-Process -FilePath $exeFallback -WorkingDirectory $Dst -ErrorAction SilentlyContinue
+            break
+        }}
     }}
     exit 1
 }}

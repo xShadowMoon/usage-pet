@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
-"""构建 Windows 免安装便携版 ZIP 包（dist/claude-pet-win-x64.zip）。
+"""构建 Windows 免安装便携版 ZIP 包（dist/usage-pet-win-x64.zip）。
 
 用法：
     python build_release.py                    # 完整打包并生成 ZIP + SHA256
-    python build_release.py --version v4.2.0   # 输出带版本号的压缩包
-    python build_release.py --skip-pyinstaller # 仅基于已有 dist/claude-pet 组装并打包 ZIP
+    python build_release.py --version v1.0.0   # 输出带版本号的压缩包
+    python build_release.py --skip-pyinstaller # 仅基于已有 dist/usage-pet 组装并打包 ZIP
 """
 
 import argparse
@@ -17,7 +17,7 @@ import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DIST_DIR = os.path.join(ROOT, "dist")
-BUNDLE_DIR = os.path.join(DIST_DIR, "claude-pet")
+BUNDLE_DIR = os.path.join(DIST_DIR, "usage-pet")
 
 # Launcher and hook scripts staged from scripts/ into tools/ inside the portable ZIP
 SCRIPT_FILES = [
@@ -37,24 +37,29 @@ DOC_FILES = [
     "README.md",
     "README.en.md",
     "CREDITS.md",
+    "SECURITY.md",
     "LICENSE",
 ]
 
 QUICKSTART_TEXT = """\
-Usage Pet 桌面宠物与 AI 额度监控（Windows 免安装便携版）
-========================================================
+Usage Pet 桌面宠物与全平台 AI 实时额度悬浮条（Windows 免安装便携版）
+========================================================================
 
-本便携版已内置运行环境与 3 套原创像素风角色，无需安装 Python，解压即用！
+本便携版已内置运行环境与 3 套原创 16-bit 像素风角色，无需安装 Python，解压即用！
 
 怎么开始（只需一步）：
-1. 直接双击 claude-pet.exe 启动 Usage Pet。
-2. 首次启动会自动弹出 3 步新手引导，帮你挑选角色/主题，并一键接入本机的 Claude Code / Codex / Gemini / Copilot / Cursor / OpenCode。
+1. 直接双击 usage-pet.exe 启动 Usage Pet。
+   （若 Windows SmartScreen 首次拦截未签名的独立开源程序，请点「更多信息 → 仍要运行」；
+   可通过发布页附带的 .sha256 文件核验官方 GitHub Actions 构建完整性。）
+2. 首次启动会自动弹出 3 步新手引导，帮你挑选主题风格与像素角色，并一键接入本机的
+   Claude Code / Codex / Gemini / Copilot / Cursor / OpenCode / Cline。
 
 常用玩法：
-- 单击桌宠 / 点击顶部额度条：打开用量看板、统一统计大盘与设置页（⚙）。
-- 右键顶部额度条：切换「小 / 中 / 大」尺寸、停靠位置（顶部/左侧/右侧）或隐藏项。
-- 自由换皮：在 ⚙ 设置 → 外观与皮肤 中，点击任意动作图即可替换，支持导入 3×3 AI 精灵表或 `.petpkg` 皮肤包（提示词见 docs\\ASSET-PROMPTS.md）。
-- 在线更新：有新版本时 ⚙ 会自动亮起提示，点击即可一键更新并保留 data\\ 与自定义皮肤。
+- 单击桌宠 / 点击顶部额度条：打开宽屏用量看板、多平台统一统计与设置页（⚙）。
+- 右键顶部额度条：切换「小 / 中 / 大」尺寸、停靠位置（顶部/左侧/右侧）、显示重置时间或隐藏项。
+- 自由换皮：在 ⚙ 设置 → 外观与皮肤 中点击缩略图卡片一键换皮，支持拖放 .petpkg 皮肤包或 3×3 AI 精灵表切图（提示词见 docs\\ASSET-PROMPTS.md）。
+- 快捷热键：Alt+Shift+P 老板键一键隐身，Alt+Shift+X 鼠标穿透防误触，Alt+Shift+D 快捷勿扰。
+- 在线更新：有新版本时 ⚙ 会自动亮起提示，点击即可自动校验 SHA-256 并就地升级（完整保留 data\\ 与自定义皮肤）。
 
 高级命令行工具（都在 tools\\ 文件夹里）：
 - tools\\run-debug.bat      带控制台窗口启动，方便排查日志
@@ -64,9 +69,10 @@ Usage Pet 桌面宠物与 AI 额度监控（Windows 免安装便携版）
 - tools\\pet.bat            命令行遥控桌宠（如：pet.bat focus / pet.bat slice 精灵表.png）
 - tools\\agent.bat          在另一台电脑上运行，向主电脑同步用量
 
-提示：
+隐私与免责说明：
+- Usage Pet 100% 本地运行、零遥测，不上传你的聊天记录、代码或 API 密钥；所有数据与自定义皮肤仅保存在本地 data\\ 与 assets\\skins\\ 中。
+- 本软件为独立开源项目（MIT 协议），与各 AI 平台无官方隶属关系；额度与费用估算仅供参考，请以各平台官方账单页面为准。
 - 解压后的整个文件夹可以随意移动；移动路径后请在设置页重新点一次「连接 Claude Code」。
-- 所有本地数据、缓存与自定义皮肤保存在 data\\ 与 assets\\skins\\ 中。
 """
 
 
@@ -144,7 +150,7 @@ def stage_extras(bundle_dir, root=ROOT):
 
 
 def build_zip(bundle_dir, zip_path):
-    """将 bundle_dir 打包为单顶层目录 claude-pet/ 的 ZIP，并生成同目录 .sha256。"""
+    """将 bundle_dir 打包为单顶层目录 usage-pet/ 的 ZIP，并生成同目录 .sha256。"""
     os.makedirs(os.path.dirname(zip_path), exist_ok=True)
     parent = os.path.dirname(bundle_dir)
     with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
@@ -168,14 +174,14 @@ def build_zip(bundle_dir, zip_path):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="构建 Claude Pet Windows 便携版 ZIP")
-    parser.add_argument("--version", default="", help="可选版本号（如 v4.2.0），用于 ZIP 文件名")
+    parser = argparse.ArgumentParser(description="构建 Usage Pet Windows 便携版 ZIP")
+    parser.add_argument("--version", default="", help="可选版本号（如 v1.0.0），用于 ZIP 文件名")
     parser.add_argument("--skip-pyinstaller", action="store_true", help="跳过 PyInstaller，仅组装并压缩")
     parser.add_argument("--no-zip", action="store_true", help="仅生成目录，不打包 ZIP")
     args = parser.parse_args()
 
     if not args.skip_pyinstaller:
-        spec = os.path.join(ROOT, "packaging", "claude-pet.spec")
+        spec = os.path.join(ROOT, "packaging", "usage-pet.spec")
         cmd = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", spec]
         print("Running:", " ".join(cmd))
         subprocess.run(cmd, cwd=ROOT, check=True)
@@ -187,7 +193,7 @@ def main():
         return 0
 
     ver = args.version.strip().lstrip("v")
-    name = f"claude-pet-v{ver}-win-x64.zip" if ver else "claude-pet-win-x64.zip"
+    name = f"usage-pet-v{ver}-win-x64.zip" if ver else "usage-pet-win-x64.zip"
     zip_path, sha_path, digest = build_zip(BUNDLE_DIR, os.path.join(DIST_DIR, name))
     size_mb = os.path.getsize(zip_path) / (1024 * 1024)
     print(f"Created {zip_path} ({size_mb:.1f} MB)")

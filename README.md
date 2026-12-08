@@ -37,8 +37,9 @@
 ### Windows 用户（推荐，开箱即用）
 
 1. 打开 [**Releases 下载页**](https://github.com/xShadowMoon/usage-pet/releases/latest)，二选一下载：
-   - **一键安装版（最省心，推荐）**：下载 `claude-pet-*-win-x64-setup.exe`，双击下一步 → 完成（**无需管理员权限**）。
-   - **绿色便携版（免安装）**：下载 `claude-pet-*-win-x64.zip`，解压后直接双击 **`claude-pet.exe`**。
+   - **一键安装版（最省心，推荐）**：下载 `usage-pet-*-win-x64-setup.exe`，双击下一步 → 完成（**无需管理员权限**）。
+   - **绿色便携版（免安装）**：下载 `usage-pet-*-win-x64.zip`，解压后直接双击 **`usage-pet.exe`**。
+   - *（若首次启动遇到 Windows SmartScreen 蓝色提示，见下方 [FAQ #2](#常见问题-faq)，点「更多信息 → 仍要运行」即可。）*
 2. 首次启动会自动弹出 **3 步新手引导**：
    - 第 1 步：选一套喜欢的 **主题风格 & 像素小桌宠**
    - 第 2 步：自动扫描你电脑里已装的 AI 工具（Claude Code / Cursor / Gemini CLI 一键接入；Codex / Copilot / OpenCode / Cline 零配置自动读取）
@@ -108,32 +109,40 @@ usage-pet
 </details>
 
 <details>
-<summary><b>2. 会不会上传我的 API Key、聊天记录或代码？</b></summary>
+<summary><b>2. 为什么 Windows 首次打开会弹「Windows 已保护你的电脑」(SmartScreen)？安全吗？</b></summary>
 <br/>
-绝不上传。Usage Pet <b>100% 本地运行、零遥测</b>；你填写的 API Key 会安全保存在 Windows 凭据管理器中，备份与诊断导出默认自动脱敏隐藏所有密钥。
+Usage Pet 是个人维护的免费开源软件，未购买昂贵的商业 EV 代码签名证书，因此 Windows Defender SmartScreen 对所有未签名的新版本 <code>.exe</code> 都会默认弹出提醒。<br/>
+• 全部代码 100% 开源可审计，所有安装包均由 <b>GitHub Actions 公开云端自动构建</b>并附带 <code>.sha256</code> 校验文件；<br/>
+• 如需核验完整性，可在 PowerShell 执行 <code>Get-FileHash .\usage-pet-*-win-x64-setup.exe -Algorithm SHA256</code> 与发布页 <code>.sha256</code> 比对，确认一致后点击<b>「更多信息 → 仍要运行」</b>即可（也可直接从源码运行）。
 </details>
 
 <details>
-<summary><b>3. 我只想要顶部的 AI 额度条，不想在桌面上显示桌宠可以吗？</b></summary>
+<summary><b>3. 会不会上传我的 API Key、聊天记录或代码？</b></summary>
 <br/>
-当然可以！首次引导直接选「仅灵动岛」，或者平时随时在右下角托盘菜单勾选「仅隐藏桌宠（保留顶部条）」。开会/录屏时按老板键 <code>Alt+Shift+P</code> 还能一键全部隐藏。
+绝不上传。Usage Pet <b>100% 本地运行、零遥测</b>；你填写的 API Key 会安全保存在 Windows 凭据管理器中，备份与诊断导出默认自动脱敏隐藏所有密钥。安全策略详见 <a href="SECURITY.md">SECURITY.md</a>。
 </details>
 
 <details>
-<summary><b>4. 怎么调顶部条的大/中/小，或者把玻璃调得更透明？</b></summary>
+<summary><b>4. 我只想要顶部的 AI 额度条，不想在桌面上显示桌宠可以吗？</b></summary>
+<br/>
+当然可以！首次引导直接选「仅灵动岛」，或者平时随时在右下角托盘菜单勾选「仅隐藏桌宠（保留顶部条）」。开会/录屏时按老板键 <code>Alt+Shift+P</code> 还能一键全部隐藏，按 <code>Alt+Shift+X</code> 可一键开启鼠标穿透。
+</details>
+
+<details>
+<summary><b>5. 怎么调顶部条的大/中/小，或者把玻璃调得更透明？</b></summary>
 <br/>
 • <b>改顶部条大小</b>：右键点击顶部额度条 → <b>顶部条尺寸</b> → 选择「小（26px）/ 中（34px）/ 大（42px）」（设置页里也能切）。<br/>
 • <b>调玻璃透明度</b>：点右上角 <code>⚙ 设置 → 外观</code>，选「◈ 玻璃深」或「◇ 玻璃浅」，拖动「玻璃不透明度（5%–95%）」滑块实时生效。
 </details>
 
 <details>
-<summary><b>5. 以后出新版本怎么更新？会丢皮肤和配置吗？</b></summary>
+<summary><b>6. 以后出新版本怎么更新？会丢皮肤和配置吗？</b></summary>
 <br/>
 有新版本时面板右上角的 <code>⚙</code> 会自动亮红点，点进去按「一键更新」即可自动校验 SHA-256 并就地升级，失败会自动回滚，你的全部设置、历史统计和自定义皮肤都会完整保留。
 </details>
 
 <details>
-<summary><b>6. 常驻后台会很吃性能、占 CPU 或内存吗？</b></summary>
+<summary><b>7. 常驻后台会很吃性能、占 CPU 或内存吗？</b></summary>
 <br/>
 非常轻量！Usage Pet 采用<b>动态自适应帧率</b>（拖动/走动 30 FPS、静止待机 10 FPS、隐藏桌宠 2 Hz 并暂停 GIF 解码），且关闭面板/审批卡/额度条时自动停用对应定时器。日常待机 CPU 占用通常 <b>&lt; 0.5%</b>（仅开顶部条接近 <b>0%</b>），内存约 <b>60–90 MB</b>（主要是 Qt 运行时底噪）。
 </details>
@@ -148,4 +157,14 @@ usage-pet
 | 源码结构、本地运行、单元测试与打包构建 | [docs/DEVELOPMENT.zh-CN.md](docs/DEVELOPMENT.zh-CN.md) | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) |
 | AI 生成像素精灵表提示词 & 3×3 切图教程 | [docs/ASSET-PROMPTS.md](docs/ASSET-PROMPTS.md) | — |
 | 完整版本更新日志 | [docs/CHANGELOG.md](docs/CHANGELOG.md) | [docs/CHANGELOG.md](docs/CHANGELOG.md) |
-| 贡献指南与素材署名 | [CONTRIBUTING.md](CONTRIBUTING.md) · [CREDITS.md](CREDITS.md) | [CONTRIBUTING.md](CONTRIBUTING.md) · [CREDITS.md](CREDITS.md) |
+| 安全与隐私策略 / 贡献指南 / 版权与致谢 | [SECURITY.md](SECURITY.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [CREDITS.md](CREDITS.md) | [SECURITY.md](SECURITY.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [CREDITS.md](CREDITS.md) |
+
+---
+
+## ⚖️ 免责声明与隐私说明
+
+- **非官方独立项目**：Usage Pet 为独立开源的第三方效率工具，与 **Anthropic、OpenAI、Google、DeepSeek、GitHub、Cursor** 等任何 AI 服务商均无官方隶属、授权或背书关系；界面中展示的第三方品牌名称与图标仅用于标识对应服务，版权与商标均归各自权利人所有（详见 [CREDITS.md](CREDITS.md)）。
+- **只读与合规边界**：本工具仅在本地读取已授权工具的本地会话/配置或调用用户主动配置的 API 查询余量，**绝不绕过任何平台配额限制、不篡改计费逻辑、不代发模型对话请求**；若第三方平台调整接口协议，可能导致对应来源暂时不可用。
+- **数据仅供参考**：面板内的剩余额度、耗尽预测及按 API 价估算的花费仅供参考，请始终以各 AI 平台官方控制台与账单为准。
+- **自定义扩展责任**：使用自定义第三方中转 API、Webhook 推送或社区 `.petpkg` 皮肤包时，请自行核验接口安全性与素材版权合规性。
+- **开源协议**：本项目基于 [MIT License](LICENSE) 按「原样（AS IS）」开源提供；内置像素角色素材（小魔女 Hanaki / 像素橘猫 / 赛博小机）均为仓库作者原创，详见 [CREDITS.md](CREDITS.md)。

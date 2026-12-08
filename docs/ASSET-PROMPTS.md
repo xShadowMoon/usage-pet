@@ -1,6 +1,6 @@
 # AI 像素风桌宠素材通用提示词手册（Codex Mini 像素风）
 
-想把自己的原创角色、喜欢的 OC 或宠物做成 **Claude Pet** 桌宠？不需要自己逐帧画像素画，直接复制下面的通用提示词喂给 **Gemini / GPT Image / 即梦 / Midjourney** 等支持生图或参考图的 AI，再通过桌宠自带的 **「从 AI 精灵表导入」** 功能，几秒钟就能自动抠底切图并生成全套 9 个透明像素动图！
+想把自己的原创角色、喜欢的 OC 或宠物做成 **Usage Pet** 桌宠？不需要自己逐帧画像素画，直接复制下面的通用提示词喂给 **Gemini / GPT Image / 即梦 / Midjourney** 等支持生图或参考图的 AI，再通过桌宠自带的 **「从 AI 精灵表导入」** 功能，几秒钟就能自动抠底切图并生成全套 9 个透明像素动图！
 
 > **画风统一标准**：16-bit 复古 Q 版 2 头身像素精灵（类似 Codex mini 桌宠），清晰 1px 深色像素描边、有限干净色板、无抗锯齿、纯 `#00FF00` 绿幕背景。
 
@@ -26,7 +26,7 @@
 True low-resolution 16-bit retro PIXEL ART sprite sheet (authentic chunky visible square pixels, crisp 1-pixel dark outline, zero smooth vector lines, zero anti-aliasing, limited clean color palette, Codex mini / Game Boy Advance chibi desktop pet style), arranged in a clean evenly spaced 3x3 grid on a completely flat, solid pure neon green background (#00FF00) with NO grid lines, NO borders, NO text, NO labels, NO floor shadows.
 
 CHARACTER DESCRIPTION:
-[在这里填写你的角色描述，例如：A cute 2-head-tall chibi silver-haired anime girl wearing a white and sky-blue sailor uniform with a pink chest bow, a yellow X-shaped hairpin, sleepy sky-blue eyes, white socks, and tiny brown shoes / 或直接写：The exact character from the reference image in 2-head-tall chibi pixel art proportions]
+[在这里填写你的角色描述，例如：A cute 2-head-tall chibi silver-haired witch girl wearing a black witch hat with gold buckle, black and gold dress, warm smile, and tiny boots / 或直接写：The exact character from the reference image in 2-head-tall chibi pixel art proportions]
 
 CRITICAL LAYOUT RULES:
 - Every single cell must show the FULL BODY from top of head down to both feet/shoes, with generous empty pure #00FF00 green margin around every sprite.

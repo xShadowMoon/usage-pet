@@ -1,4 +1,4 @@
-name: Release Windows Portable ZIP
+name: Release Windows Packages
 
 on:
   push:
@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v4.2.0). Leave empty to only build artifact without publishing a Release."
+        description: "Release tag (e.g. v1.0.0). Leave empty to only build artifact without publishing a Release."
         required: false
         default: ""
       prerelease:
@@ -56,31 +56,32 @@ jobs:
             python packaging/build_release.py
           }
 
-      - name: Smoke-test bundled CLI executable
+      - name: Smoke-test bundled CLI & GUI executables
         shell: pwsh
         run: |
-          .\dist\claude-pet\claude-pet-cli.exe --help
-          if ($LASTEXITCODE -ne 0) { throw "claude-pet-cli --help failed" }
-          $out = '{"model":{"display_name":"Claude"},"rate_limits":{"five_hour":{"used_percentage":12}}}' | .\dist\claude-pet\claude-pet-cli.exe statusline
+          .\dist\usage-pet\usage-pet-cli.exe --help
+          if ($LASTEXITCODE -ne 0) { throw "usage-pet-cli --help failed" }
+          $out = '{"model":{"display_name":"Claude"},"rate_limits":{"five_hour":{"used_percentage":12}}}' | .\dist\usage-pet\usage-pet-cli.exe statusline
           if ($LASTEXITCODE -ne 0 -or -not ($out -match '5h 12%')) { throw "statusline smoke test failed: $out" }
-          if (-not (Test-Path .\dist\claude-pet\claude-pet.exe)) { throw "Missing claude-pet.exe" }
-          if (-not (Test-Path .\dist\claude-pet\assets\default\06_idle.gif)) { throw "Missing built-in default pixel pet assets" }
-          if (-not (Test-Path .\dist\claude-pet\assets\default\app.ico)) { throw "Missing app.ico" }
-          if (-not (Test-Path .\dist\claude-pet\assets\presets\cat\06_idle.gif)) { throw "Missing built-in cat preset" }
-          if (-not (Test-Path .\dist\claude-pet\assets\presets\bot\06_idle.gif)) { throw "Missing built-in bot preset" }
-          if (-not (Test-Path .\dist\claude-pet\assets\brands\deepseek.png)) { throw "Missing built-in official brand icons" }
-          if (-not (Test-Path .\dist\claude-pet\tools\run.bat)) { throw "Missing tools/run.bat" }
-          if (-not (Test-Path .\dist\claude-pet\docs\ASSET-PROMPTS.md)) { throw "Missing AI prompt guide" }
-          if (Get-ChildItem .\dist\claude-pet\assets -File -Filter *.gif) { throw "Custom top-level GIFs must not be bundled" }
+          if (-not (Test-Path .\dist\usage-pet\usage-pet.exe)) { throw "Missing usage-pet.exe" }
+          if (-not (Test-Path .\dist\usage-pet\assets\default\06_idle.gif)) { throw "Missing built-in default pixel pet assets" }
+          if (-not (Test-Path .\dist\usage-pet\assets\default\app.ico)) { throw "Missing app.ico" }
+          if (-not (Test-Path .\dist\usage-pet\assets\presets\cat\06_idle.gif)) { throw "Missing built-in cat preset" }
+          if (-not (Test-Path .\dist\usage-pet\assets\presets\bot\06_idle.gif)) { throw "Missing built-in bot preset" }
+          if (-not (Test-Path .\dist\usage-pet\assets\brands\deepseek.png)) { throw "Missing built-in official brand icons" }
+          if (-not (Test-Path .\dist\usage-pet\tools\run.bat)) { throw "Missing tools/run.bat" }
+          if (-not (Test-Path .\dist\usage-pet\docs\ASSET-PROMPTS.md)) { throw "Missing AI prompt guide" }
+          if (-not (Test-Path .\dist\usage-pet\SECURITY.md)) { throw "Missing SECURITY.md" }
+          if (Get-ChildItem .\dist\usage-pet\assets -File -Filter *.gif) { throw "Custom top-level GIFs must not be bundled" }
           $env:QT_QPA_PLATFORM = 'offscreen'
-          $p = Start-Process -FilePath .\dist\claude-pet\claude-pet.exe -WorkingDirectory .\dist\claude-pet -PassThru
+          $p = Start-Process -FilePath .\dist\usage-pet\usage-pet.exe -WorkingDirectory .\dist\usage-pet -PassThru
           Start-Sleep -Seconds 3
           if ($p.HasExited) {
-            if (Test-Path .\dist\claude-pet\data\pet.log) { Get-Content .\dist\claude-pet\data\pet.log }
-            throw "claude-pet.exe crashed on startup (exit code $($p.ExitCode))"
+            if (Test-Path .\dist\usage-pet\data\pet.log) { Get-Content .\dist\usage-pet\data\pet.log }
+            throw "usage-pet.exe crashed on startup (exit code $($p.ExitCode))"
           }
           Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
-          Remove-Item -LiteralPath .\dist\claude-pet\data -Recurse -Force -ErrorAction SilentlyContinue
+          Remove-Item -LiteralPath .\dist\usage-pet\data -Recurse -Force -ErrorAction SilentlyContinue
 
       - name: Build Windows One-Click Installer (Inno Setup)
         shell: pwsh
@@ -94,9 +95,9 @@ jobs:
           }
           $tag = "${{ steps.meta.outputs.tag }}".Trim()
           $ver = $tag.TrimStart("v")
-          if (-not $ver) { $ver = "0.5.0" }
-          $base = if ($tag) { "claude-pet-v$ver-win-x64-setup" } else { "claude-pet-win-x64-setup" }
-          & $isccPath "/DAppVersion=$ver" "/DOutputBase=$base" "packaging\claude-pet.iss"
+          if (-not $ver) { $ver = "1.0.0" }
+          $base = if ($tag) { "usage-pet-v$ver-win-x64-setup" } else { "usage-pet-win-x64-setup" }
+          & $isccPath "/DAppVersion=$ver" "/DOutputBase=$base" "packaging\usage-pet.iss"
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup build failed" }
           $exe = Join-Path "dist" "$base.exe"
           if (-not (Test-Path $exe)) { throw "Installer not created: $exe" }
@@ -106,33 +107,35 @@ jobs:
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: claude-pet-win-x64
+          name: usage-pet-win-x64
           path: |
-            dist/claude-pet-*.zip
-            dist/claude-pet-*.zip.sha256
-            dist/claude-pet-*.exe
-            dist/claude-pet-*.exe.sha256
+            dist/usage-pet-*.zip
+            dist/usage-pet-*.zip.sha256
+            dist/usage-pet-*.exe
+            dist/usage-pet-*.exe.sha256
 
       - name: Publish GitHub Release
         if: steps.meta.outputs.tag != ''
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
-          name: Claude Pet ${{ steps.meta.outputs.tag }}
+          name: Usage Pet ${{ steps.meta.outputs.tag }}
           prerelease: ${{ inputs.prerelease || false }}
           generate_release_notes: true
           body: |
             ## Windows 下载方式（二选一，无需安装 Python）
 
-            - **推荐小白（一键安装版）**：下载下方 `claude-pet-*-win-x64-setup.exe`，双击「下一步 → 完成」自动建桌面快捷方式并启动，无需管理员权限！
-            - **便携免安装版**：下载 `claude-pet-*-win-x64.zip`，解压后直接双击 `claude-pet.exe` 启动。
+            - **推荐小白（一键安装版）**：下载下方 `usage-pet-*-win-x64-setup.exe`，双击「下一步 → 完成」自动创建桌面快捷方式并启动（**无需管理员权限**）。
+            - **绿色便携版（免安装）**：下载 `usage-pet-*-win-x64.zip`，解压后直接双击 `usage-pet.exe` 启动。
 
-            ## 首次上手（就一步）
-            1. 启动后自动弹出引导卡片，自动识别本机 Claude Code / Codex / Antigravity，勾选后点 **「✨ 开始使用」** 即可应用内一键连接，无需翻找 `.bat`。
-            2. 内置 **3 套原创 16-bit 像素皮肤**（Hanaki / 像素橘猫 / 赛博小机），在 **⚙ 设置 → 🎨 外观与皮肤** 一键切换，也支持直接把精灵表 / GIF / 文件夹拖到桌宠上换皮！
-            3. 旧版用户可直接点击 **⚙ 设置 → ⬆ 检查更新** 一键自动更新（自动保留 `data\` 与自定义皮肤）。
+            > **关于 Windows SmartScreen 提示**：本软件为个人开源免费项目，未购买商业代码签名证书，首次运行可能弹出蓝色「Windows 已保护你的电脑」提示。所有安装包均由 GitHub Actions 公开构建并附带 `.sha256` 校验文件，确认哈希一致后点击 **「更多信息 → 仍要运行」** 即可。
+
+            ## 首次上手
+            1. 启动后自动弹出 3 步新手引导，自动扫描本机已装 AI 工具（Claude Code / Codex / Gemini / Copilot / Cursor / OpenCode / Cline）并支持一键接入。
+            2. 内置 **3 套原创 16-bit 像素皮肤**（小魔女 Hanaki / 像素橘猫 / 赛博小机），在 **⚙ 设置 → 🎨 外观与皮肤** 一键切换，支持拖放 `.petpkg` 皮肤包或 3×3 AI 精灵表切图。
+            3. 支持 **应用内一键自动更新**（`⚙ 设置 → ⬆ 检查更新`），自动校验 SHA-256 并完整保留 `data\` 与自定义皮肤。
           files: |
-            dist/claude-pet-*.zip
-            dist/claude-pet-*.zip.sha256
-            dist/claude-pet-*.exe
-            dist/claude-pet-*.exe.sha256
+            dist/usage-pet-*.zip
+            dist/usage-pet-*.zip.sha256
+            dist/usage-pet-*.exe
+            dist/usage-pet-*.exe.sha256

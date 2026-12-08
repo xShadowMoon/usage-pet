@@ -272,6 +272,12 @@ class RingNamesAndSkinCardsTests(unittest.TestCase):
                 page._skin_card_btns[target].click()
                 APP.processEvents()
                 self.assertEqual(switched, [target])
+            self.assertIn(common.APP_VERSION, page.about_meta_label.text())
+            self.assertIn("MIT", page.about_meta_label.text())
+            self.assertIn("仅供参考", page.about_disclaimer_label.text())
+            for rel in ("LICENSE", "CREDITS.md", "SECURITY.md", "CONTRIBUTING.md",
+                        ".github/ISSUE_TEMPLATE/bug_report.yml", ".github/pull_request_template.md"):
+                self.assertTrue(os.path.isfile(os.path.join(common.APP_DIR, rel)), f"Missing {rel}")
         finally:
             anim.release()
             page.deleteLater()

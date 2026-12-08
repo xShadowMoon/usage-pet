@@ -1,16 +1,16 @@
 # -*- coding: utf-8 -*-
-"""便携版统一命令行入口（打包为 claude-pet-cli.exe，与 claude-pet.exe 共享 _internal 运行库）。
+"""便携版统一命令行入口（打包为 usage-pet-cli.exe，与 usage-pet.exe 共享 _internal 运行库）。
 
 所有子命令按需延迟导入，这样 statusline 等高频轻量命令不会加载 PySide6。
 
 用法：
-    claude-pet-cli.exe install-hooks [参数...]
-    claude-pet-cli.exe remove-hooks [参数...]
-    claude-pet-cli.exe statusline [端口]
-    claude-pet-cli.exe pet [参数...]
-    claude-pet-cli.exe check
-    claude-pet-cli.exe agent [参数...]
-    claude-pet-cli.exe run [参数...]     # 带控制台启动桌宠（调试用）
+    usage-pet-cli.exe install-hooks [参数...]
+    usage-pet-cli.exe remove-hooks [参数...]
+    usage-pet-cli.exe statusline [端口]
+    usage-pet-cli.exe pet [参数...]
+    usage-pet-cli.exe check
+    usage-pet-cli.exe agent [参数...]
+    usage-pet-cli.exe run [参数...]     # 带控制台启动桌宠（调试用）
 """
 
 import json
@@ -25,10 +25,10 @@ except Exception:
     pass
 
 
-USAGE = """Claude Pet 命令行工具
+USAGE = """Usage Pet 命令行工具
 
 用法：
-  claude-pet-cli <命令> [参数...]
+  usage-pet-cli <命令> [参数...]
 
 可用命令：
   install-hooks   安装 Claude Code hooks 与状态栏

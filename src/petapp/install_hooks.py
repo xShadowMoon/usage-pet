@@ -29,8 +29,15 @@ import sys
 import time
 
 MARKER = "claude-pet"
+MARKERS = ("usage-pet", "claude-pet", "petapp/statusline.py", "petapp\\statusline.py")
 DEFAULT_PORT = 47828
 ASK_WAIT_S = 600        # 审批 hook 最多挂多久；真正等多久看桌宠菜单里"审批卡片最多等"
+
+
+def is_our_entry(obj):
+    """判断一条 hook 或 statusLine 配置是否由 Usage Pet（含旧名 Claude Pet）写入。"""
+    text = json.dumps(obj or {}, ensure_ascii=False)
+    return any(m in text for m in MARKERS)
 
 # 状态类事件：全部原样转给桌宠，由桌宠自己分辨是哪个会话、在干什么
 ASYNC_EVENTS = [
@@ -114,7 +121,7 @@ def build_hooks(port, approve=True):
 
 
 def statusline_entry(port):
-    cli_exe = bundled_exe("claude-pet-cli.exe")
+    cli_exe = bundled_exe("usage-pet-cli.exe") or bundled_exe("claude-pet-cli.exe")
     if cli_exe:
         cmd = f'"{cli_exe.replace(chr(92), "/")}" statusline'
     else:
@@ -132,7 +139,7 @@ def write_wake_script():
     """开新会话时桌宠没开，就用它在后台把桌宠叫起来。"""
     if not is_windows():
         return None
-    pet_exe = bundled_exe("claude-pet.exe")
+    pet_exe = bundled_exe("usage-pet.exe") or bundled_exe("claude-pet.exe")
     extra_env = ""
     if pet_exe:
         run_cmd = f'"""{pet_exe}"""'
@@ -182,7 +189,7 @@ def strip_ours(hooks):
     for event, groups in (hooks or {}).items():
         kept = []
         for group in groups:
-            inner = [h for h in group.get("hooks", []) if MARKER not in json.dumps(h)]
+            inner = [h for h in group.get("hooks", []) if not is_our_entry(h)]
             if inner:
                 new_group = dict(group)
                 new_group["hooks"] = inner
@@ -240,7 +247,7 @@ def hooks_status(project=False, path=None):
     for groups in hooks.values():
         for group in groups or []:
             for h in group.get("hooks", []):
-                if MARKER in json.dumps(h, ensure_ascii=False):
+                if is_our_entry(h):
                     count += 1
     notify = script("claude-pet-notify")
     text = json.dumps(hooks, ensure_ascii=False)
@@ -278,7 +285,7 @@ def install_hooks_api(port=DEFAULT_PORT, approve=True, statusline=True, project=
 
     ours = build_hooks(port, approve=approve)
     data["hooks"] = strip_ours(data.get("hooks", {}))
-    ours_statusline = MARKER in json.dumps(data.get("statusLine") or {})
+    ours_statusline = is_our_entry(data.get("statusLine"))
     data["hooks"] = merge(data["hooks"], ours)
     if statusline:
         if "statusLine" not in data or ours_statusline:
@@ -309,7 +316,7 @@ def remove_hooks_api(project=False, path=None):
     data["hooks"] = strip_ours(data.get("hooks", {}))
     if not data["hooks"]:
         data.pop("hooks", None)
-    if MARKER in json.dumps(data.get("statusLine") or {}):
+    if is_our_entry(data.get("statusLine")):
         data.pop("statusLine", None)
     try:
         write_settings(target, data, quiet=True)
@@ -352,7 +359,7 @@ def main():
 
     data = load_settings(path)
     data["hooks"] = strip_ours(data.get("hooks", {}))
-    ours_statusline = MARKER in json.dumps(data.get("statusLine") or {})
+    ours_statusline = is_our_entry(data.get("statusLine"))
 
     if args.remove:
         if not data["hooks"]:
@@ -382,7 +389,12 @@ def main():
         print(statusline_note)
     if wake:
         print(f"开新会话时桌宠没开会自动叫醒她（{os.path.basename(wake)}），不想要就在右键菜单里关掉。")
-    launch_hint = "claude-pet.exe 或 run.bat" if bundled_exe("claude-pet.exe") else "run.bat"
+    if bundled_exe("usage-pet.exe"):
+        launch_hint = "usage-pet.exe 或 run.bat"
+    elif bundled_exe("claude-pet.exe"):
+        launch_hint = "claude-pet.exe 或 run.bat"
+    else:
+        launch_hint = "run.bat"
     print("下一步：")
     print(f"  1. 先把桌宠跑起来（双击 {launch_hint}）。")
     print("  2. Claude Code 会自己读到新的 hook，不用重开会话；随便让它做点事，看她会不会换表情。")

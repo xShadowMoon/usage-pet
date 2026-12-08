@@ -1,22 +1,23 @@
 # 回归测试导航
 
-先按主说明安装运行依赖，在仓库根目录执行：
+在仓库根目录执行（Linux / CI 需加 `QT_QPA_PLATFORM=offscreen`）：
 
-```powershell
-python -m unittest discover -s tests -v
+```bash
+PYTHONPATH=src QT_QPA_PLATFORM=offscreen python -m unittest discover -s tests -v
 ```
 
 | 测试文件 | 验证内容 |
 | --- | --- |
-| [test_codex.py](test_codex.py) | 验证 Codex 事件解析、主动刷新、额度格式兼容与失败回退 |
-| [test_codex_rpc.py](test_codex_rpc.py) | 验证查 Codex 额度只发额度请求、不替你批准任何东西 |
-| [test_codex_stats.py](test_codex_stats.py) | 验证历史统计的去重、日期范围和缓存恢复 |
-| [test_sync.py](test_sync.py) | 验证多设备同步：密钥、只收局域网、跨设备去重、上报器只发数字 |
-| [test_quota.py](test_quota.py) | 验证额度：凭据来源顺序、过期、401 后重读、429 退避、命令行兜底解析（含真实 /usage 输出和重新登录提醒）、旧数据过期 |
-| [test_stats.py](test_stats.py) | 验证统计：桌面版记录、标题优先级、永久汇总、未计价、本月 / 全部、热力图连续天数、价格表 |
-| [test_agent_codex.py](test_agent_codex.py) | 验证上报器读 Codex 新旧两种用量格式，同一次请求不重复算 |
-| [test_providers.py](test_providers.py) | 验证额度来源插件：统一格式、Claude / Codex 包装、DeepSeek 余额和低余额提醒、自定义接口、密钥存放 |
-| [test_strip.py](test_strip.py) | 验证顶部额度条：格子内容、灰色原因、顺序和隐藏、位置、全屏时藏起来 |
-| [test_live.py](test_live.py) | 验证实时信息：上下文占用、缓存倒计时、tok/s、状态文件兜底、额度走势和本周预测 |
+| [test_release.py](test_release.py) | 便携版打包、Inno Setup UTF-8 BOM、CLI 分发、双命名 Hook/自更新兼容、零 Pillow 绿幕切图器、主题与应用内关于声明 |
+| [test_quota.py](test_quota.py) | Claude 凭据读取顺序、401 重读、429 退避、命令行兜底解析与缓存过期 |
+| [test_codex.py](test_codex.py) / [test_codex_rpc.py](test_codex_rpc.py) / [test_codex_stats.py](test_codex_stats.py) | Codex 会话解析、只读额度 RPC 与历史统计去重 |
+| [test_antigravity.py](test_antigravity.py) | Antigravity / Gemini 本机 RPC 探测与配额解析 |
+| [test_providers.py](test_providers.py) / [test_providers_ux.py](test_providers_ux.py) | 多平台插件接口、DeepSeek、Copilot、自定义 API 预设与密钥存储 |
+| [test_strip.py](test_strip.py) / [test_unified_glass_dock.py](test_unified_glass_dock.py) | 顶部额度条、边缘竖条、重置倒计时/时刻、拖拽排序与磨砂玻璃透明度 |
+| [test_stats.py](test_stats.py) / [test_agent_codex.py](test_agent_codex.py) / [test_sync.py](test_sync.py) | 统一统计大盘、跨平台扫描器与多设备加密同步去重 |
+| [test_live.py](test_live.py) / [test_usage.py](test_usage.py) | 实时上下文占用、缓存倒计时、耗尽预测与价格表 |
+| [test_v060.py](test_v060.py) / [test_v080_features.py](test_v080_features.py) / [test_v085_milestone.py](test_v085_milestone.py) | 新手引导、PNG 分享卡、`.petpkg` 皮肤包、台词包与自适应帧率 |
+| [test_v095_features.py](test_v095_features.py) / [test_v097_settings_ux.py](test_v097_settings_ux.py) / [test_v099_milestone.py](test_v099_milestone.py) | 审批卡防卡死、Webhook 推送、自定义强调色、滚轮防误触、单实例唤醒与休眠恢复刷新 |
+| [test_v100_bugfixes.py](test_v100_bugfixes.py) | 卡拖拽（悬停躲鼠标）修复、顶部条与面板防卡拖拽、穿透模式隐藏 HUD 与双击动作保护 |
 
-这些测试使用临时记录与本地传输替身，不会向 Claude / Codex 发起模型请求。GUI 运行依赖仍须安装，因为会话模块使用 Qt 信号。没有屏幕的环境（比如云端）先设 `QT_QPA_PLATFORM=offscreen`。
+全部测试使用临时目录与本地模拟替身，不会向任何外部 AI 平台发起真实请求。

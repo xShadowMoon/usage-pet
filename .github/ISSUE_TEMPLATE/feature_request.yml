@@ -1,0 +1,20 @@
+name: 💡 功能建议 / Feature Request
+description: 提议新功能、新 AI 平台额度适配或体验改进
+title: "[Feat]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: 你希望增加什么功能？/ Feature Summary
+      placeholder: 简明描述你想要的功能或希望适配的新 AI 平台 / API 接口...
+    validations:
+      required: true
+
+  - type: textarea
+    id: scenario
+    attributes:
+      label: 使用场景 / Use Case
+      placeholder: 你在什么场景下会用到它？目前遇到了什么不便？
+    validations:
+      required: false

@@ -15,8 +15,10 @@ import tempfile
 import threading
 import time
 
-from PySide6.QtCore import QAbstractAnimation, QEasingCurve, QEvent, QObject, QPoint, QRect, QRectF, QSize, Qt, QTimer, QVariantAnimation, Signal
-from PySide6.QtGui import QColor, QFont, QGuiApplication, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtCore import (QAbstractAnimation, QEasingCurve, QEvent, QObject, QPoint, QRect, QRectF, QSize, Qt,
+                            QTimer, QUrl, QVariantAnimation, Signal)
+from PySide6.QtGui import (QColor, QDesktopServices, QFont, QGuiApplication, QIcon, QLinearGradient, QPainter,
+                           QPainterPath, QPen, QPixmap)
 from PySide6.QtWidgets import (QAbstractItemView, QAbstractSpinBox, QButtonGroup, QCheckBox, QColorDialog, QComboBox,
                                QDoubleSpinBox, QFrame, QGraphicsDropShadowEffect, QGridLayout, QHBoxLayout,
                                QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox,
@@ -24,11 +26,11 @@ from PySide6.QtWidgets import (QAbstractItemView, QAbstractSpinBox, QButtonGroup
                                QStackedWidget, QToolButton, QToolTip, QVBoxLayout, QWidget)
 
 from . import winutil
-from .common import (ACCENT_DEFAULT, ACCENT_PRESETS, APP_VERSION, BAD, GLASS_OPACITY_MAX, GLASS_OPACITY_MIN, GOOD,
-                     MUTED, ROSE, THEME_LABELS, WARN, WEEK, accent_palette, fmt_ago, fmt_clock, fmt_hm, fmt_money,
-                     fmt_span, fmt_tokens, get_accent_color, get_glass_opacity, get_theme, glass_card_alpha,
-                     is_dark_theme, is_glass_theme, next_theme, normalize_hex_color, palette, provider_rgb,
-                     remain_rgb, set_accent_color, set_glass_opacity)
+from .common import (ACCENT_DEFAULT, ACCENT_PRESETS, APP_VERSION, BAD, GITHUB_REPO, GLASS_OPACITY_MAX,
+                     GLASS_OPACITY_MIN, GOOD, MUTED, ROSE, THEME_LABELS, WARN, WEEK, accent_palette, fmt_ago,
+                     fmt_clock, fmt_hm, fmt_money, fmt_span, fmt_tokens, get_accent_color, get_glass_opacity,
+                     get_theme, glass_card_alpha, is_dark_theme, is_glass_theme, next_theme, normalize_hex_color,
+                     palette, provider_rgb, remain_rgb, set_accent_color, set_glass_opacity)
 from .dashboard import UnifiedStatsPage
 from .sessions import STATE_RGB, clip
 from .sysinfo import SysInfo, fmt_bytes
@@ -5062,6 +5064,31 @@ class SettingsPage(QWidget):
             t_grid.addWidget(b, idx // 2, idx % 2)
         sb.addLayout(t_grid)
         lay.addWidget(sys_box)
+
+        about_box, ab = make_box()
+        ab.addWidget(make_label("ℹ 关于与免责声明", "h"))
+        self.about_meta_label = make_label(
+            f"Usage Pet v{APP_VERSION} · MIT 开源协议 · 100% 本地运行零遥测",
+            "tiny",
+            wrap=True,
+        )
+        ab.addWidget(self.about_meta_label)
+        self.about_disclaimer_label = make_label(
+            "独立第三方开源工具，与 Anthropic / OpenAI / Google / DeepSeek / GitHub 等平台无官方隶属关系；"
+            "额度与费用估算仅供参考，请始终以官方账单为准。",
+            "tiny",
+            wrap=True,
+        )
+        ab.addWidget(self.about_disclaimer_label)
+        repo_url = f"https://github.com/{GITHUB_REPO}"
+        link_row = QHBoxLayout()
+        link_row.setSpacing(6)
+        link_row.addWidget(self._btn("🌐 项目主页", lambda u=repo_url: QDesktopServices.openUrl(QUrl(u))))
+        link_row.addWidget(self._btn("🐛 反馈问题", lambda u=f"{repo_url}/issues": QDesktopServices.openUrl(QUrl(u))))
+        link_row.addWidget(self._btn("📄 版权与致谢", lambda u=f"{repo_url}/blob/main/CREDITS.md": QDesktopServices.openUrl(QUrl(u))))
+        link_row.addStretch(1)
+        ab.addLayout(link_row)
+        lay.addWidget(about_box)
         lay.addStretch(1)
 
     def select_section(self, key):
@@ -6390,7 +6417,7 @@ class UsagePanel(QWidget):
                 pass
         if not placed:
             screen = QGuiApplication.screenAt(rect.center()) or QGuiApplication.primaryScreen()
-            area = screen.availableGeometry()
+            area = screen.availableGeometry() if screen is not None else self._screen_area()
             w, h = self.width(), self.height()
             if is_wide:
                 x = area.left() + max(0, (area.width() - w) // 2)
@@ -6429,6 +6456,7 @@ class UsagePanel(QWidget):
             self.timer.start(1000)
 
     def hideEvent(self, event):
+        self._drag = None
         self.timer.stop()
         self.info.set_active(False)
         super().hideEvent(event)
@@ -6479,6 +6507,9 @@ class UsagePanel(QWidget):
 
     def mouseMoveEvent(self, event):
         if self._drag is not None:
+            if not (event.buttons() & Qt.LeftButton):
+                self._drag = None
+                return
             self.move(event.globalPosition().toPoint() - self._drag)
             self._moved_manually = True
             event.accept()

@@ -197,7 +197,7 @@ def main():
 
     if word in ("agent", "接入"):
         import argparse
-        p = argparse.ArgumentParser(prog="claude-pet-cli agent", description="通用 Agent 状态与用量汇报")
+        p = argparse.ArgumentParser(prog="usage-pet-cli agent", description="通用 Agent 状态与用量汇报")
         p.add_argument("agent_name", help="Agent 名称（如 cursor / gemini_cli / opencode / my_agent）")
         p.add_argument("state", help="状态：thinking / working / waiting / done / failed / idle")
         p.add_argument("title", nargs="*", help="可选：当前任务标题或气泡文案")

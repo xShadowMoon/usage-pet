@@ -354,9 +354,10 @@ class QuotaStrip(QWidget):
         self._icon_font.setPixelSize(14)
         self._icon_font.setBold(True)
 
+        self._menu_open = False
         self._collapse_timer = QTimer(self)
         self._collapse_timer.setSingleShot(True)
-        self._collapse_timer.timeout.connect(lambda: self.set_expanded(False))
+        self._collapse_timer.timeout.connect(self._on_collapse_timeout)
         self._tick = QTimer(self)
         self._tick.timeout.connect(self._on_tick)
         self._fs_timer = QTimer(self)
@@ -878,9 +879,21 @@ class QuotaStrip(QWidget):
         self._collapse_timer.stop()
         self.set_expanded(True)
 
+    def _on_collapse_timeout(self):
+        if getattr(self, "_menu_open", False) or QApplication.activePopupWidget() is not None:
+            return
+        self.set_expanded(False)
+
+    def hideEvent(self, event):
+        self._press = None
+        self._dragged = False
+        self._hover_id = None
+        self._collapse_timer.stop()
+        super().hideEvent(event)
+
     def leaveEvent(self, event):
         self._hover_id = None
-        if self._press is None:
+        if self._press is None and not getattr(self, "_menu_open", False):
             self._collapse_timer.start(480)
         self.update()
 
@@ -894,12 +907,19 @@ class QuotaStrip(QWidget):
 
     def mouseMoveEvent(self, event):
         if self._press is not None:
-            delta = event.globalPosition().toPoint() - self._press
-            if not self._dragged and delta.manhattanLength() < 6:
+            if not (event.buttons() & Qt.LeftButton):
+                was_dragged = self._dragged
+                self._press = None
+                self._dragged = False
+                if was_dragged:
+                    self._remember_position()
+            else:
+                delta = event.globalPosition().toPoint() - self._press
+                if not self._dragged and delta.manhattanLength() < 6:
+                    return
+                self._dragged = True
+                self.move(self._press_pos + delta)
                 return
-            self._dragged = True
-            self.move(self._press_pos + delta)
-            return
         cell = self.cell_at(event.position())
         hid = cell["id"] if cell else ("__summary__" if (self._summary_rect and self._summary_rect.contains(event.position())) else None)
         if hid != self._hover_id:
@@ -925,6 +945,7 @@ class QuotaStrip(QWidget):
             return
         self._press = None
         if self._dragged:
+            self._dragged = False
             self._remember_position()
             return
         if not self.expanded:
@@ -965,8 +986,15 @@ class QuotaStrip(QWidget):
         self.place()
 
     def contextMenuEvent(self, event):
-        cell = self.cell_at(event.position())
-        self.build_menu(cell=cell).exec(event.globalPos())
+        self._press = None
+        self._dragged = False
+        self._collapse_timer.stop()
+        self._menu_open = True
+        try:
+            cell = self.cell_at(event.position())
+            self.build_menu(cell=cell).exec(event.globalPos())
+        finally:
+            self._menu_open = False
 
     def ordered_active_providers(self):
         """返回 [(pid, provider, visible)]，顺序与顶部栏完全一致。"""

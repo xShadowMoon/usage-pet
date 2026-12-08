@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: ❓ 常见问题 FAQ（先看看有没有现成解答）
+    url: https://github.com/xShadowMoon/usage-pet#常见问题-faq
+    about: 查看 Windows SmartScreen、隐藏桌宠、换皮、隐私与性能等常见问答
+  - name: 📦 下载最新版 Usage Pet
+    url: https://github.com/xShadowMoon/usage-pet/releases/latest
+    about: 前往 GitHub Releases 下载最新安装版或便携版

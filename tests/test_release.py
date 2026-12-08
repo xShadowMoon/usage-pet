@@ -85,14 +85,14 @@ class CliEntryTests(unittest.TestCase):
 class PortableHooksTests(unittest.TestCase):
     def test_statusline_and_wake_prefer_bundled_exes_on_windows(self):
         with tempfile.TemporaryDirectory() as tmp:
-            open(os.path.join(tmp, "claude-pet.exe"), "wb").close()
-            open(os.path.join(tmp, "claude-pet-cli.exe"), "wb").close()
+            open(os.path.join(tmp, "usage-pet.exe"), "wb").close()
+            open(os.path.join(tmp, "usage-pet-cli.exe"), "wb").close()
             with mock.patch.object(install_hooks, "APP_DIR", tmp), \
                  mock.patch.object(install_hooks, "is_windows", return_value=True):
                 entry = install_hooks.statusline_entry(47828)
-                self.assertIn("claude-pet-cli.exe", entry["command"])
+                self.assertIn("usage-pet-cli.exe", entry["command"])
                 self.assertTrue(entry["command"].endswith(" statusline"))
-                self.assertIn(install_hooks.MARKER, json.dumps(entry))
+                self.assertTrue(install_hooks.is_our_entry(entry))
 
                 entry_custom = install_hooks.statusline_entry(50000)
                 self.assertTrue(entry_custom["command"].endswith(" statusline 50000"))
@@ -101,19 +101,33 @@ class PortableHooksTests(unittest.TestCase):
                 self.assertTrue(os.path.isfile(wake_path))
                 with open(wake_path, "r", encoding="utf-8") as fh:
                     vbs = fh.read()
-                self.assertIn("claude-pet.exe", vbs)
+                self.assertIn("usage-pet.exe", vbs)
                 self.assertNotIn("main.py", vbs)
+
+        # 向后兼容旧版 claude-pet.exe / claude-pet-cli.exe
+        with tempfile.TemporaryDirectory() as tmp:
+            open(os.path.join(tmp, "claude-pet.exe"), "wb").close()
+            open(os.path.join(tmp, "claude-pet-cli.exe"), "wb").close()
+            with mock.patch.object(install_hooks, "APP_DIR", tmp), \
+                 mock.patch.object(install_hooks, "is_windows", return_value=True):
+                entry = install_hooks.statusline_entry(47828)
+                self.assertIn("claude-pet-cli.exe", entry["command"])
+                self.assertTrue(install_hooks.is_our_entry(entry))
+                wake_path = install_hooks.write_wake_script()
+                with open(wake_path, "r", encoding="utf-8") as fh:
+                    vbs = fh.read()
+                self.assertIn("claude-pet.exe", vbs)
 
 
 class BuildReleaseTests(unittest.TestCase):
     def test_stage_extras_and_build_zip_exclude_gifs(self):
         with tempfile.TemporaryDirectory() as tmp:
-            bundle = os.path.join(tmp, "dist", "claude-pet")
+            bundle = os.path.join(tmp, "dist", "usage-pet")
             os.makedirs(os.path.join(bundle, "assets"), exist_ok=True)
             # 模拟打包产物与意外残留的 gif
             for rel, content in (
-                ("claude-pet.exe", b"MZ"),
-                ("claude-pet-cli.exe", b"MZ"),
+                ("usage-pet.exe", b"MZ"),
+                ("usage-pet-cli.exe", b"MZ"),
                 (os.path.join("assets", "idle.gif"), b"GIF89a"),
             ):
                 with open(os.path.join(bundle, rel), "wb") as fh:
@@ -131,13 +145,16 @@ class BuildReleaseTests(unittest.TestCase):
             self.assertTrue(os.path.isfile(os.path.join(bundle, "tools", "claude-pet-notify.cmd")))
             self.assertTrue(os.path.isfile(os.path.join(bundle, "README.md")))
             self.assertTrue(os.path.isfile(os.path.join(bundle, "README.en.md")))
+            self.assertTrue(os.path.isfile(os.path.join(bundle, "CREDITS.md")))
+            self.assertTrue(os.path.isfile(os.path.join(bundle, "SECURITY.md")))
+            self.assertTrue(os.path.isfile(os.path.join(bundle, "LICENSE")))
             # Verify src/ layout root resolution
             self.assertTrue(os.path.isfile(os.path.join(common.APP_DIR, "pyproject.toml")))
             self.assertTrue(os.path.isdir(os.path.join(common.APP_DIR, "src", "petapp")))
             self.assertTrue(os.path.isdir(os.path.join(common.APP_DIR, "scripts")))
             self.assertTrue(os.path.isdir(os.path.join(common.APP_DIR, "packaging")))
 
-            zip_path = os.path.join(tmp, "dist", "claude-pet-v0.4.8-win-x64.zip")
+            zip_path = os.path.join(tmp, "dist", "usage-pet-v1.0.0-win-x64.zip")
             out_zip, sha_path, digest = build_release.build_zip(bundle, zip_path)
             self.assertTrue(os.path.isfile(out_zip))
             self.assertTrue(os.path.isfile(sha_path))
@@ -145,18 +162,19 @@ class BuildReleaseTests(unittest.TestCase):
 
             with zipfile.ZipFile(out_zip, "r") as zf:
                 names = set(zf.namelist())
-            self.assertIn("claude-pet/claude-pet.exe", names)
-            self.assertIn("claude-pet/claude-pet-cli.exe", names)
-            self.assertIn("claude-pet/tools/run.bat", names)
-            self.assertIn("claude-pet/assets/README.md", names)
-            self.assertIn("claude-pet/assets/default/06_idle.gif", names)
-            self.assertIn("claude-pet/assets/default/app.ico", names)
-            self.assertIn("claude-pet/assets/presets/cat/06_idle.gif", names)
-            self.assertIn("claude-pet/assets/presets/bot/06_idle.gif", names)
-            self.assertIn("claude-pet/docs/ASSET-PROMPTS.md", names)
-            self.assertIn("claude-pet/使用说明-便携版.txt", names)
+            self.assertIn("usage-pet/usage-pet.exe", names)
+            self.assertIn("usage-pet/usage-pet-cli.exe", names)
+            self.assertIn("usage-pet/tools/run.bat", names)
+            self.assertIn("usage-pet/assets/README.md", names)
+            self.assertIn("usage-pet/assets/default/06_idle.gif", names)
+            self.assertIn("usage-pet/assets/default/app.ico", names)
+            self.assertIn("usage-pet/assets/presets/cat/06_idle.gif", names)
+            self.assertIn("usage-pet/assets/presets/bot/06_idle.gif", names)
+            self.assertIn("usage-pet/docs/ASSET-PROMPTS.md", names)
+            self.assertIn("usage-pet/SECURITY.md", names)
+            self.assertIn("usage-pet/使用说明-便携版.txt", names)
             # 顶层自定义 GIF 绝不被误打进发布包，只有内置 assets/default/*.gif
-            top_gifs = [n for n in names if n.startswith("claude-pet/assets/") and n.count("/") == 2 and n.endswith(".gif")]
+            top_gifs = [n for n in names if n.startswith("usage-pet/assets/") and n.count("/") == 2 and n.endswith(".gif")]
             self.assertEqual(top_gifs, [])
 
 
@@ -207,13 +225,14 @@ class BeginnerAndAssetRegressionTests(unittest.TestCase):
         self.assertEqual(ids["preset/bot"]["count"], 9)
         self.assertTrue(os.path.isfile(os.path.join(animator.skin_dir_for("preset/cat", common.ASSET_DIR), "06_idle.gif")))
 
-        iss_path = os.path.join(common.APP_DIR, "packaging", "claude-pet.iss")
+        iss_path = os.path.join(common.APP_DIR, "packaging", "usage-pet.iss")
         self.assertTrue(os.path.isfile(iss_path))
         with open(iss_path, "rb") as fh:
             raw = fh.read()
         self.assertTrue(raw.startswith(b"\xef\xbb\xbf"), "Inno Setup script should have UTF-8 BOM")
         text = raw.decode("utf-8-sig")
         self.assertIn("PrivilegesRequired=lowest", text)
+        self.assertIn("usage-pet.exe", text)
         self.assertIn("app.ico", text)
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -480,7 +499,8 @@ class UpdaterTests(unittest.TestCase):
             self.assertIn("$TargetPid = 12345", cmd)
             self.assertIn("Wait-Unlocked", cmd)
             self.assertIn("Start-Sleep", cmd)
-            self.assertIn("Start-Process -FilePath $exeDst -WorkingDirectory $Dst", cmd)
+            self.assertIn("Start-Process -FilePath $launchExe -WorkingDirectory $Dst", cmd)
+            self.assertIn("usage-pet.exe", cmd)
             self.assertIn("claude-pet.exe", cmd)
             self.assertIn("'default'", cmd)
             # 确认脚本不会镜像覆盖 data 或用户自定义顶层 assets / skins

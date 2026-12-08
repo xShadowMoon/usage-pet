@@ -4,16 +4,24 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "usage-pet"
-version = "0.9.9"
+version = "1.0.0"
 description = "Usage Pet — Lightweight desktop pet & cross-platform AI quota monitor for Claude Code, Codex, Gemini, DeepSeek, GitHub Copilot, Cursor, OpenCode, Cline, and custom APIs."
 readme = "README.md"
 license = { file = "LICENSE" }
+authors = [{ name = "xShadowMoon" }]
+keywords = ["ai", "quota", "desktop-pet", "claude-code", "codex", "gemini", "deepseek", "copilot", "pyside6"]
 requires-python = ">=3.9"
 dependencies = [
     "PySide6>=6.6",
     "psutil>=5.9",
     "tzdata>=2024.1",
 ]
+
+[project.urls]
+Homepage = "https://github.com/xShadowMoon/usage-pet"
+Repository = "https://github.com/xShadowMoon/usage-pet"
+Issues = "https://github.com/xShadowMoon/usage-pet/issues"
+Changelog = "https://github.com/xShadowMoon/usage-pet/blob/main/docs/CHANGELOG.md"
 
 [project.scripts]
 usage-pet = "petapp.main:main"

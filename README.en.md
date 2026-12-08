@@ -38,8 +38,9 @@ Never guess how much quota is left across **Claude Code, Codex, Gemini, DeepSeek
 ### Windows — Recommended (No Python Required)
 
 1. Open [**Releases**](https://github.com/xShadowMoon/usage-pet/releases/latest) and download either:
-   - **One-Click Installer (Easiest)**: `claude-pet-*-win-x64-setup.exe` *(no admin/UAC required)*
-   - **Portable ZIP (No install)**: `claude-pet-*-win-x64.zip` → unzip & double-click `claude-pet.exe`
+   - **One-Click Installer (Easiest)**: `usage-pet-*-win-x64-setup.exe` *(no admin/UAC required)*
+   - **Portable ZIP (No install)**: `usage-pet-*-win-x64.zip` → unzip & double-click `usage-pet.exe`
+   - *(If Windows SmartScreen shows an unsigned-app prompt on first run, see [FAQ below](#faq) — click **More info → Run anyway**.)*
 2. Follow the **3-step Welcome Wizard** on first launch:
    - Pick your favorite **theme & pixel pet**
    - Let Usage Pet **auto-detect** your installed AI tools (1-click connect for Claude Code, Cursor, Gemini CLI; zero-config for Codex, Copilot, OpenCode, Cline)
@@ -109,15 +110,23 @@ No! On Windows, simply download the <code>setup.exe</code> installer or portable
 </details>
 
 <details>
+<summary><b>Why does Windows SmartScreen warn on first run? Is it safe?</b></summary>
+<br/>
+Usage Pet is a free, independent open-source project without a paid commercial EV code-signing certificate, so Windows Defender SmartScreen displays a standard warning for unsigned binaries.<br/>
+• All source code is 100% open and auditable, and all official releases are built transparently by <b>GitHub Actions</b> with matching <code>.sha256</code> checksums;<br/>
+• Verify with <code>Get-FileHash .\usage-pet-*-win-x64-setup.exe -Algorithm SHA256</code> in PowerShell, then click <b>More info → Run anyway</b> (or run directly from source).
+</details>
+
+<details>
 <summary><b>Does Usage Pet upload my API keys, prompts, or chat history?</b></summary>
 <br/>
-Never. Usage Pet has <b>zero telemetry</b> and runs 100% locally. API keys are stored in your OS Credential Manager (or local redacted storage), and backup/diagnostic exports automatically redact secrets by default.
+Never. Usage Pet has <b>zero telemetry</b> and runs 100% locally. API keys are stored in your OS Credential Manager (or local redacted storage), and backup/diagnostic exports automatically redact secrets by default. See <a href="SECURITY.md">SECURITY.md</a> for details.
 </details>
 
 <details>
 <summary><b>I only want the top quota bar — can I hide the desktop pet?</b></summary>
 <br/>
-Yes! Choose <b>Top Bar Only</b> in the Welcome Wizard, or right-click the tray icon / use the global hotkey anytime to hide the pet while keeping the top quota strip visible (or press <code>Alt+Shift+P</code> Boss Key to hide everything during meetings).
+Yes! Choose <b>Top Bar Only</b> in the Welcome Wizard, or right-click the tray icon / use the global hotkey anytime to hide the pet while keeping the top quota strip visible (press <code>Alt+Shift+P</code> Boss Key to hide everything, or <code>Alt+Shift+X</code> for Click-Through Mode).
 </details>
 
 <details>
@@ -148,4 +157,14 @@ No — it is built to stay out of your way. Usage Pet uses a <b>3-tier adaptive 
 | Development, Architecture (`src/petapp/`) & Packaging | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | [docs/DEVELOPMENT.zh-CN.md](docs/DEVELOPMENT.zh-CN.md) |
 | AI Pixel Sprite Prompts & 3×3 Slicer Guide | — | [docs/ASSET-PROMPTS.md](docs/ASSET-PROMPTS.md) |
 | Changelog | [docs/CHANGELOG.md](docs/CHANGELOG.md) | [docs/CHANGELOG.md](docs/CHANGELOG.md) |
-| Contributing & Credits | [CONTRIBUTING.md](CONTRIBUTING.md) · [CREDITS.md](CREDITS.md) | [CONTRIBUTING.md](CONTRIBUTING.md) · [CREDITS.md](CREDITS.md) |
+| Security, Contributing & Credits | [SECURITY.md](SECURITY.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [CREDITS.md](CREDITS.md) | [SECURITY.md](SECURITY.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [CREDITS.md](CREDITS.md) |
+
+---
+
+## ⚖️ Disclaimer & Privacy
+
+- **Independent Unofficial Project**: Usage Pet is an independent open-source utility and is **not affiliated with, endorsed by, or officially connected to** Anthropic, OpenAI, Google, DeepSeek, GitHub, Cursor, or any other AI provider. All third-party brand names and logos belong to their respective owners and are used strictly for nominative identification (see [CREDITS.md](CREDITS.md)).
+- **Read-Only & Compliance**: Usage Pet only reads local logs/configuration of tools you already use or queries quota endpoints you explicitly configure. It **never bypasses rate limits, alters billing, or sends chat prompts on your behalf**. Upstream API changes may temporarily affect provider readings.
+- **Estimates Only**: Quota readings, burn-rate projections, and estimated API costs are provided for convenience only — always refer to each provider's official billing dashboard as the source of truth.
+- **User Extensions**: When configuring third-party relay APIs, webhooks, or community `.petpkg` skin packs, users are responsible for verifying endpoint trustworthiness and artwork copyright compliance.
+- **License**: Released under the [MIT License](LICENSE) on an **"AS IS"** basis. All built-in pixel pet artwork (Witch Hanaki, Pixel Cat, Cyber Bot) is original work by the repository author — see [CREDITS.md](CREDITS.md).

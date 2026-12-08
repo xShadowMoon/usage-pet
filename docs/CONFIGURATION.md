@@ -18,7 +18,7 @@ python -m petapp.install_hooks --port 50000     # Use a custom local event port
 python -m petapp.install_hooks --no-approve     # Skip approval cards
 python -m petapp.install_hooks --no-statusline  # Skip terminal status line
 python -m petapp.install_hooks --show           # Preview JSON without modifying files
-python -m petapp.install_hooks --remove         # Remove only entries added by Claude Pet
+python -m petapp.install_hooks --remove         # Remove only entries added by Usage Pet
 ```
 
 ## 2. Quota Providers, Top Strip Order & Proxy
@@ -28,9 +28,9 @@ Click **`＋`** in the panel's provider bar to enable or configure additional pr
 - **Codex**: Enable/disable in **Settings (`⚙`) → AI & Approvals**. Reads local `~/.codex/sessions` and queries `account/rateLimits/read` automatically without extra API keys. Disabled Codex is hidden from both the panel bar and top strip.
 - **Gemini (Antigravity)**: Zero-config local RPC discovery when `agy` CLI or Antigravity desktop is running, with optional Google OAuth PKCE login fallback.
 - **DeepSeek**: Paste your API key (stored in Windows Credential Manager, never logged or displayed in plain text). Automatically prioritizes currencies with non-zero balance and hides `$0.00` balances.
-- **Custom HTTP APIs**: Built-in presets for **OpenRouter**, **NewAPI / OneAPI**, **SiliconFlow**, **Moonshot / Kimi**, and **Generic OpenAI Relay (`credit_grants`)**. Supports `GET` / `POST`, custom headers, JSON dot-path extraction, reset timestamp paths, and live connection testing.
-- **Top Quota Strip Reordering**: Open **Settings (`⚙`) → Top Quota Strip** to toggle visibility and click `↑` / `↓` to reorder providers, or right-click any cell on the top bar directly.
-- **Global Proxy & Alerts**: Configure an HTTP/SOCKS proxy for external quota APIs (never affects local loopback RPC or LAN sync), low-quota alert thresholds, and 100% refill notifications.
+- **Custom HTTP APIs**: Built-in presets for **OpenRouter**, **NewAPI / OneAPI (USD & CNY)**, **SiliconFlow**, **Moonshot / Kimi**, **Zhipu**, **MiniMax**, **DeepSeek #2**, and **OpenAI Subscription**. Supports `GET` / `POST`, custom headers, safe arithmetic JSON-path formulas, reset timestamp paths, and live connection diagnostics.
+- **Top Quota Strip Reordering**: Open **Settings (`⚙`) → Top Quota Strip** to toggle visibility and **drag-and-drop (`⠿`)** providers directly, or right-click any cell on the top bar.
+- **Global Proxy & Alerts**: Configure an HTTP/SOCKS proxy for external quota APIs (never affects local loopback RPC or LAN sync), low-quota thresholds, 5h full-recovery cheers, daily/monthly budget alerts, and async **Webhook notifications** (Feishu/Lark, WeCom, DingTalk, Discord, Slack).
 
 ## 3. In-App Multi-Device Usage Sync
 
@@ -39,11 +39,12 @@ Click **`＋`** in the panel's provider bar to enable or configure additional pr
 3. For headless machines without the desktop pet, `tools\agent.bat` (or `python -m petapp.agent`) remains supported and shares the same `data/agent_config.json`.
 4. Only anonymous per-message hashes, token counts, model names, and leaf project names are synced — never conversation text, code, file paths, or credentials.
 
-## 4. Global Hotkeys (Boss Key) & 1-Click Backup
+## 4. Global Hotkeys (Boss Key / Click-Through) & 1-Click Backup
 
 - **Global Hotkeys (Windows)**: Configure under **Settings (`⚙`) → Alerts & Hotkeys**:
   - **Boss Key** (default `Alt+Shift+P`): instantly hides or restores the pet, bubble, approval card, panel, and top quota strip while keeping background sync and hooks running. Clicking the tray icon also restores the pet.
   - **Quick DND** (default `Alt+Shift+D`): toggles Do-Not-Disturb silence during screen sharing or meetings.
+  - **Click-Through Mode** (default `Alt+Shift+X`): lets mouse clicks pass straight through the pet so it never interrupts full-screen work or videos.
 - **1-Click Backup & Restore**: Under **Settings (`⚙`) → Backup & Updates**, export all settings, data files, and custom skins (`assets/skins/`) into a single `.zip` (secrets redacted by default) and restore on any machine with one click.
 
 ## 5. CLI Remote Control (`tools\pet.bat` / `python -m petapp.pet_cli`)

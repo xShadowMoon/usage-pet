@@ -1,34 +1,25 @@
 # 核心模块导航
 
-本目录负责同一只桌宠与 Claude、Codex 的联动。
+本目录（`src/petapp/`）为 **Usage Pet** 的全部核心源码，负责桌宠窗口、全平台 AI 实时额度采集、统一统计大盘与本地交互。
 
 | 模块 | 用途 |
 | --- | --- |
-| [__init__.py](__init__.py) | 维护双助手桌宠的包标识和版本号 |
-| [ambient.py](ambient.py) | 感知电脑空闲、CPU 忙碌并触发健康提醒 |
-| [animator.py](animator.py) | 解码、缩放并复用角色 GIF 动画 |
-| [antigravity.py](antigravity.py) | Antigravity / Gemini 额度采集：本机 CLI/桌面端 RPC 自动探测与可选 Google OAuth 后台直连 |
-| [approval.py](approval.py) | 展示 Claude 权限确认、提问和计划审批卡片 |
-| [bubble.py](bubble.py) | 绘制角色气泡及每轮用量提示 |
-| [claude_auth.py](claude_auth.py) | 按 环境变量 → 凭据文件 → Windows 凭据管理器 的顺序找 Claude 登录令牌，只读 |
-| [codex.py](codex.py) | 读取 Codex 会话状态，主动查询账户额度并处理缓存 |
-| [codex_rpc.py](codex_rpc.py) | 起本机 codex app-server，只发查额度请求，不开对话 |
-| [codex_stats.py](codex_stats.py) | 增量汇总 Codex 历史用量并防止重复计数 |
-| [common.py](common.py) | 提供共享路径、时间金额格式、主题配色与可选外部代理 |
-| [hud.py](hud.py) | 绘制头顶动态多提供方额度血条（Claude / Codex / Gemini 等） |
-| [panel.py](panel.py) | 按助手分组展示额度、会话与历史统计，及其它额度与代理设置 |
-| [server.py](server.py) | 接收本地 hooks、审批请求和遥控事件 |
-| [providers/](providers/__init__.py) | 额度来源插件：Claude、Codex、Antigravity (Gemini)、DeepSeek、自定义接口（支持 POST/预设/通用提醒） |
-| [secret_store.py](secret_store.py) | 存 API 密钥与 OAuth 令牌：Windows 凭据管理器，拿不到就放 data/（不进 git），不显示明文 |
-| [sessions.py](sessions.py) | 追踪各会话状态并优先展示待确认任务 |
-| [states.py](states.py) | 定义角色动作和事件到表情的映射 |
-| [sync_hub.py](sync_hub.py) | 多设备同步中心：只收局域网 / Tailscale、要密钥、按回复哈希跨设备去重 |
-| [cc_status.py](cc_status.py) | 只读 ~/.claude/sessions/<进程号>.json（进程号还活着、启动时间对得上才信），hook 漏掉“等你确认”时补上 |
-| [strip.py](strip.py) | 屏幕顶部额度条：事件驱动刷新，每个来源一格，悬停展开，可拖动，全屏时自动藏 |
-| [sysinfo.py](sysinfo.py) | 采集 CPU、内存、显卡、磁盘和网速 |
-| [usage.py](usage.py) | 获取 Claude 额度，汇总本机和桌面版的 token 与估算费用（每日汇总永久保留）、价格表 |
-| [usage_cli.py](usage_cli.py) | 令牌不能用时跑一次命令行版 `/usage` 读额度，顺带让 Claude Code 自己续期 |
-| [window.py](window.py) | 协调桌宠渲染（脏帧降载）、物理交互、悬停血条与多助手 |
-| [winutil.py](winutil.py) | 处理 Windows 窗口定位、进程关系、监听端口反查和单实例锁 |
+| [__init__.py](__init__.py) / [main.py](main.py) | 应用包标识、单实例唤醒与 GUI 主入口 |
+| [cli_entry.py](cli_entry.py) / [pet_cli.py](pet_cli.py) | 统一命令行分发器（`usage-pet-cli`）与桌宠遥控命令 |
+| [window.py](window.py) | 桌宠主窗口、动态自适应帧率、物理交互、托盘菜单与睡眠唤醒恢复 |
+| [panel.py](panel.py) | 2 列 Bento 面板、设置页（自定义强调色、拖拽排序、皮肤卡片、免责与关于） |
+| [strip.py](strip.py) | 顶部双半圆额度条（小/中/大 3 档、重置时刻、边缘竖条与悬停玻璃浮窗） |
+| [dashboard.py](dashboard.py) / [reports.py](reports.py) | 跨平台统一统计大盘、CSV/JSON 导出与一键 PNG 分享卡片生成 |
+| [onboarding.py](onboarding.py) | 首次启动 3 步新手引导与本机 AI 工具自动扫描 |
+| [approval.py](approval.py) / [hud.py](hud.py) / [bubble.py](bubble.py) | 桌宠审批卡、头顶浮动血条与气泡提示 |
+| [animator.py](animator.py) / [sprite_slicer.py](sprite_slicer.py) | 多皮肤 GIF 解码、`.petpkg` 皮肤包与零 Pillow 依赖 3×3 绿幕切图器 |
+| [brand_icons.py](brand_icons.py) / [brand_icons_data.py](brand_icons_data.py) | 13 款深浅自适应官方品牌图标加载与内嵌数据 |
+| [providers/](providers/__init__.py) | 可插拔额度来源插件：Claude、Codex、Antigravity (Gemini)、GitHub Copilot、DeepSeek、自定义 HTTP API |
+| [usage.py](usage.py) / [codex_stats.py](codex_stats.py) / [agent_stats.py](agent_stats.py) / [unified_stats.py](unified_stats.py) | Claude / Codex / OpenCode / Cline / Gemini CLI 等全平台本地用量聚合 |
+| [notify.py](notify.py) / [hotkeys.py](hotkeys.py) / [dialogue.py](dialogue.py) | 每日/每月预算提醒、系统托盘与多平台 Webhook 推送、全局热键与个性台词包 |
+| [updater.py](updater.py) / [backup.py](backup.py) / [secret_store.py](secret_store.py) | SHA-256 校验自更新（含自动回滚）、脱敏一键备份与 Windows 凭据管理器 |
+| [server.py](server.py) / [sync_hub.py](sync_hub.py) / [agent.py](agent.py) | 本机 `127.0.0.1` Hook/遥控服务与局域网/Tailscale 多设备加密同步 |
+| [install_hooks.py](install_hooks.py) / [statusline.py](statusline.py) / [check.py](check.py) | Claude Code Hooks / 终端状态栏安装卸载与一键环境体检 |
+| [common.py](common.py) / [states.py](states.py) / [sessions.py](sessions.py) / [ambient.py](ambient.py) / [sysinfo.py](sysinfo.py) / [winutil.py](winutil.py) | 公共主题色与代理、动作映射、会话追踪、空闲提醒、硬件采集与 Win32 DWM 玻璃特效 |
 
-窗口入口是 `window.py`；完整面板在 `panel.py`。角色动作配置见 `states.py`，素材使用边界见上级 [CREDITS.md](../CREDITS.md)。
+版权与素材使用边界详见仓库根目录 [CREDITS.md](../../CREDITS.md)，安全与隐私说明详见 [SECURITY.md](../../SECURITY.md)。

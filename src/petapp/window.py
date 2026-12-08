@@ -16,7 +16,7 @@ import sys
 import time
 from collections import OrderedDict
 
-from PySide6.QtCore import QPoint, QRectF, QSettings, QSize, Qt, QTimer, QUrl
+from PySide6.QtCore import QPoint, QRect, QRectF, QSettings, QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import (
     QAction,
     QActionGroup,
@@ -1867,6 +1867,9 @@ class Pet(QWidget):
         prev_ax = self.ax
         self._refresh_frame()
 
+        if (self._dragging or self._press_screen is not None) and not (QApplication.mouseButtons() & Qt.LeftButton):
+            self._cancel_drag()
+
         if self._dragging:
             self._update_drag()
         elif self.flying:
@@ -2320,10 +2323,24 @@ class Pet(QWidget):
         if nx != self.x() or ny != self.y():
             self.move(nx, ny)
 
+    def _safe_screen_rect(self, pt=None):
+        screen = (QGuiApplication.screenAt(pt) if pt is not None else None) or QGuiApplication.primaryScreen()
+        if screen is None:
+            screens = QGuiApplication.screens()
+            screen = screens[0] if screens else None
+        return screen.availableGeometry() if screen is not None else QRect(0, 0, 1920, 1080)
+
+    def _virtual_desktop_rect(self):
+        screens = QGuiApplication.screens()
+        if not screens:
+            return self._safe_screen_rect()
+        union = QRect(screens[0].availableGeometry())
+        for sc in screens[1:]:
+            union = union.united(sc.availableGeometry())
+        return union
+
     def screen_rect(self):
-        pt = QPoint(int(self.ax), int(self.ay))
-        screen = QGuiApplication.screenAt(pt) or QGuiApplication.primaryScreen()
-        return screen.availableGeometry()
+        return self._safe_screen_rect(QPoint(int(self.ax), int(self.ay)))
 
     def _head_top(self):
         return self.y() + (self.height() - self.sprite_h() * 1.18)
@@ -2349,7 +2366,8 @@ class Pet(QWidget):
         return bool(getattr(self, "_menu_open", False) or QApplication.activePopupWidget() is not None)
 
     def _sync_hud_hover(self, now, position=None):
-        if not self.hud_on or not self.isVisible() or self.card.isVisible() or self._is_menu_open():
+        if (not self.hud_on or not self.isVisible() or self.card.isVisible()
+                or self._is_menu_open() or getattr(self, "click_through_on", False)):
             if self.hud.isVisible():
                 self.hud.hide()
             self._hud_hover_until = 0.0
@@ -2379,6 +2397,7 @@ class Pet(QWidget):
         self._sync_tick_rate()
 
     def hideEvent(self, event):
+        self._cancel_drag(restore_state=False)
         if hasattr(self, "anim") and self.anim is not None:
             self.anim.set_paused(True)
         self._sync_tick_rate()
@@ -2386,14 +2405,14 @@ class Pet(QWidget):
 
     def _restore_position(self):
         saved = self.settings.value("anchor")
-        rect = QGuiApplication.primaryScreen().availableGeometry()
+        rect = self._safe_screen_rect()
         if saved is not None:
             try:
                 self.ax = float(saved.x())
                 self.ay = float(saved.y())
             except Exception:
                 saved = None
-        if saved is None:
+        if saved is None or QGuiApplication.screenAt(QPoint(int(self.ax), int(self.ay))) is None:
             self.ax = rect.right() - 180
             self.ay = rect.bottom() - 40
         self._sync_geometry()
@@ -2443,8 +2462,28 @@ class Pet(QWidget):
             self._last_touch_at = time.time()
             event.accept()
 
+    def _cancel_drag(self, restore_state=True):
+        """安全结束异常中断的拖拽（如丢失 mouseReleaseEvent、右键打断、Alt+Tab 等），防止悬停躲鼠标。"""
+        was_dragging = self._dragging
+        had_press = self._press_screen is not None
+        self._press_screen = None
+        self._dragging = False
+        self._drag_samples = []
+        if was_dragging:
+            self._overlay_until = 0.0
+            self._save_position()
+            if restore_state and hasattr(self, "base_state"):
+                self._apply_state(self.base_state)
+            self._sync_tick_rate()
+        elif had_press:
+            self._sync_tick_rate()
+
     def mouseMoveEvent(self, event):
         if self._press_screen is None:
+            return
+        # setMouseTracking(True) 下未按住左键也会触发 mouseMoveEvent：若左键已松开，立刻清理残留拖拽状态
+        if not (event.buttons() & Qt.LeftButton):
+            self._cancel_drag()
             return
         now_pt = event.globalPosition().toPoint()
         if not self._dragging:
@@ -2456,8 +2495,10 @@ class Pet(QWidget):
             self.say(STATES["held"]["bubble"], 1800)
             self._sync_tick_rate()
         delta = now_pt - self._press_screen
-        self.ax = self._press_anchor[0] + delta.x()
-        self.ay = self._press_anchor[1] + delta.y()
+        vrect = self._virtual_desktop_rect()
+        half = self.sprite_w() / 2
+        self.ax = clamp(self._press_anchor[0] + delta.x(), vrect.left() + half, vrect.right() - half)
+        self.ay = clamp(self._press_anchor[1] + delta.y(), vrect.top() + self.sprite_h(), vrect.bottom() - 2)
         self._sync_geometry()
         event.accept()
 
@@ -2468,6 +2509,8 @@ class Pet(QWidget):
 
     def mouseReleaseEvent(self, event):
         if event.button() != Qt.LeftButton:
+            return
+        if self._press_screen is None and not self._dragging:
             return
         was_drag = self._dragging
         self._press_screen = None
@@ -2504,10 +2547,17 @@ class Pet(QWidget):
 
     def mouseDoubleClickEvent(self, event):
         if event.button() == Qt.LeftButton:
+            self._press_screen = None
+            self._dragging = False
             self._last_touch_at = time.time()
             self.play_once("wave")
             self._hop()
             event.accept()
+
+    def focusOutEvent(self, event):
+        if self._press_screen is not None or self._dragging:
+            self._cancel_drag()
+        super().focusOutEvent(event)
 
     def enterEvent(self, event):
         self._last_touch_at = time.time()
@@ -2517,6 +2567,7 @@ class Pet(QWidget):
         super().enterEvent(event)
 
     def contextMenuEvent(self, event):
+        self._cancel_drag()
         self._menu_open = True
         if self.hud.isVisible():
             self.hud.hide()
@@ -3290,6 +3341,7 @@ class Pet(QWidget):
             return False, msg
 
     def dragEnterEvent(self, event):
+        self._cancel_drag()
         if event.mimeData().hasUrls():
             for url in event.mimeData().urls():
                 if url.isLocalFile():
@@ -3707,6 +3759,8 @@ class Pet(QWidget):
         want = bool(enabled)
         if want == bool(getattr(self, "click_through_on", False)):
             return want
+        if want:
+            self._cancel_drag()
         self.click_through_on = want
         was_vis = self.isVisible()
         self.setAttribute(Qt.WA_TransparentForMouseEvents, want)
@@ -3734,7 +3788,7 @@ class Pet(QWidget):
             self._sync_geometry()
         if self.panel is not None and self.panel.isVisible():
             if QGuiApplication.screenAt(self.panel.frameGeometry().center()) is None:
-                rect = QGuiApplication.primaryScreen().availableGeometry()
+                rect = self._safe_screen_rect()
                 x = rect.left() + max(0, (rect.width() - self.panel.width()) // 2)
                 y = rect.top() + max(0, (rect.height() - self.panel.height()) // 2)
                 self.panel.move(int(x), int(y))
@@ -3743,7 +3797,8 @@ class Pet(QWidget):
             strip.place()
 
     def reset_position(self):
-        rect = QGuiApplication.primaryScreen().availableGeometry()
+        self._cancel_drag(restore_state=False)
+        rect = self._safe_screen_rect()
         self.flying = False
         self.walk_target = None
         self.vx = self.vy = 0.0
@@ -3765,7 +3820,7 @@ class Pet(QWidget):
             self.show()
             self.raise_()
         if self.panel is not None:
-            rect = QGuiApplication.primaryScreen().availableGeometry()
+            rect = self._safe_screen_rect()
             x = rect.left() + max(0, (rect.width() - self.panel.width()) // 2)
             y = rect.top() + max(0, (rect.height() - self.panel.height()) // 2)
             self.panel.move(int(x), int(y))
@@ -4191,6 +4246,7 @@ class Pet(QWidget):
         self.dnd_key = str(self.settings.value("hotkey_dnd", self.dnd_key) or "")
         self.pet_hide_key = str(self.settings.value("hotkey_pet_hide", self.pet_hide_key) or "")
         self.theme_key = str(self.settings.value("hotkey_theme", self.theme_key) or "")
+        self.click_through_key = str(self.settings.value("hotkey_click_through", self.click_through_key) or "")
         self._apply_hotkeys()
         if self.panel is not None:
             self.panel.refresh()

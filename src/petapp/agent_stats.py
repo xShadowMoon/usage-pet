@@ -681,8 +681,8 @@ def build_agent_snippet(kind, port=47828):
     if kind == "cli":
         return (
             f'# 任意终端 / 脚本一行驱动 Hanaki（也支持附加 --tokens / --cost 记入统一统计）：\n'
-            f'claude-pet-cli agent my_agent working "正在跑测试"\n'
-            f'claude-pet-cli agent my_agent done "编译通过"'
+            f'usage-pet-cli agent my_agent working "正在跑测试"\n'
+            f'usage-pet-cli agent my_agent done "编译通过"'
         )
     # webhook
     return (

@@ -35,20 +35,20 @@ jobs:
           if [ -z "$VER" ]; then
             VER=$(python3 -c "import sys; sys.path.insert(0, 'src'); from petapp.common import APP_VERSION; print(APP_VERSION)")
           fi
-          pyinstaller --noconfirm --clean --windowed --name "ClaudePet" \
+          pyinstaller --noconfirm --clean --windowed --name "UsagePet" \
             --paths src \
             --add-data "assets/default:assets/default" \
             --add-data "assets/presets:assets/presets" \
             --add-data "assets/brands:assets/brands" \
             src/petapp/__main__.py
           mkdir -p dist/out
-          cd dist && zip -r "out/claude-pet-v${VER}-macos.zip" "ClaudePet.app"
-          shasum -a 256 "out/claude-pet-v${VER}-macos.zip" > "out/claude-pet-v${VER}-macos.zip.sha256"
+          cd dist && zip -r "out/usage-pet-v${VER}-macos.zip" "UsagePet.app"
+          shasum -a 256 "out/usage-pet-v${VER}-macos.zip" > "out/usage-pet-v${VER}-macos.zip.sha256"
 
       - name: Upload macOS build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: claude-pet-macos
+          name: usage-pet-macos
           path: |
-            dist/out/claude-pet-*-macos.zip
-            dist/out/claude-pet-*-macos.zip.sha256
+            dist/out/usage-pet-*-macos.zip
+            dist/out/usage-pet-*-macos.zip.sha256

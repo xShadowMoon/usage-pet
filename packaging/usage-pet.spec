@@ -1,5 +1,5 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""PyInstaller 6 便携版打包配置：同时生成 claude-pet.exe（无黑框 GUI）与 claude-pet-cli.exe（命令行工具），
+"""PyInstaller 6 便携版打包配置：同时生成 usage-pet.exe（无黑框 GUI）与 usage-pet-cli.exe（命令行工具），
 共享同一个 _internal 运行库目录，体积只占一份 PySide6。"""
 
 from PyInstaller.utils.hooks import collect_data_files
@@ -22,12 +22,15 @@ COMMON_HIDDEN = [
     "petapp.brand_icons_data",
     "petapp.dialogue",
     "petapp.hotkeys",
+    "petapp.notify",
+    "petapp.backup",
     "petapp.reports",
     "petapp.sprite_slicer",
     "petapp.updater",
     "petapp.onboarding",
     "petapp.dashboard",
     "petapp.unified_stats",
+    "petapp.agent_stats",
 ]
 
 CLI_HIDDEN = COMMON_HIDDEN + [
@@ -150,7 +153,7 @@ exe_gui = EXE(
     a_gui.scripts,
     [],
     exclude_binaries=True,
-    name="claude-pet",
+    name="usage-pet",
     icon="../assets/default/app.ico",
     debug=False,
     bootloader_ignore_signals=False,
@@ -165,7 +168,7 @@ exe_cli = EXE(
     a_cli.scripts,
     [],
     exclude_binaries=True,
-    name="claude-pet-cli",
+    name="usage-pet-cli",
     icon="../assets/default/app.ico",
     debug=False,
     bootloader_ignore_signals=False,
@@ -182,5 +185,5 @@ coll = COLLECT(
     _dedup(list(a_gui.datas) + list(a_cli.datas)),
     strip=False,
     upx=False,
-    name="claude-pet",
+    name="usage-pet",
 )
