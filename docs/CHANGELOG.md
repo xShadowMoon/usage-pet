@@ -1,0 +1,148 @@
+# Changelog
+
+All notable changes to **Usage Pet** (formerly Claude Pet) are documented in this file.
+
+## v0.9.9 (2026-12-08)
+- **feat(lifecycle)**: Upgraded single-instance guard so re-launching Usage Pet automatically wakes and brings the running pet and main panel to the foreground (`POST /wake` + `wake_running_instance()`).
+- **feat(sync)**: Added automatic **Sleep / Wake Recovery Refresh** (detects OS suspend gaps ≥ 60s and triggers `refresh_all_quotas()` across all active providers) plus post-reset auto-fetch 3s after a 5h quota window expires.
+- **feat(alerts)**: Added **Codex 5h Full-Recovery Cheer & Notification** and forwarded both Claude & Codex recovery cheers to external Toast / Webhook channels.
+- **feat(strip)**: Added **per-ring accent hover highlights** on the collapsed top pill & edge dock, plus an optional **Show Platform Name (`圆环显示平台名`)** toggle in Settings and the strip context menu.
+- **feat(custom-api)**: Added `NewAPI / OneAPI (CNY)`, `DeepSeek #2`, and `OpenAI Subscription` presets, surfaced available JSON keys whenever a path misses, and added actionable `diagnose_custom_error()` feedback distinguishing API key, 404 URL, path mismatch, and proxy/network errors.
+- **feat(skins)**: Added a 1-click **Visual Skin Thumbnail Card Grid** in Settings → Appearance so users can switch between Hanaki, Pixel Cat, Cyber Bot, and custom skins visually.
+- **fix(settings)**: Blocked accidental mouse-wheel value changes on dropdowns (`QComboBox`, including the skin picker) and sliders while scrolling Settings so scrolling down never unintentionally switches skins or settings.
+- **art(hanaki)**: Replaced all 9 default Hanaki animated GIF sprites (`01_dizzy.gif`–`09_walk_left.gif`, including a true 4-frame stride walk cycle), `app.ico`, and README showcase screenshots with brand-new original 16-bit witch-outfit Hanaki pixel art (`docs/hanaki_spritesheet.png`).
+- **docs(readme)**: Updated `README.md` and `README.en.md` highlights for all `v0.9.5`–`v0.9.9` features.
+
+## v0.9.8.1 (2026-12-08)
+- **fix(hud)**: Automatically hide the head-top floating quota bar (`QuotaHud`) and suppress speech bubbles whenever the pet right-click menu or tray menu is open (`_is_menu_open()`), preventing the periodic `hud.raise_()` from covering context menu items.
+- **feat(updater)**: Added full 4-segment version parsing and comparison (`v0.9.8.1`, `v0.9.8.2`, etc.) in `updater.parse_version()` so future hotfix releases work seamlessly with in-app updates.
+
+## v0.9.8 (2026-12-07)
+- **feat(strip)**: Surfaced **reset countdown + exact reset clock time** directly beside every ring in the **Dynamic Ring Bar** (`◎ 灵动圆环`) without needing to hover:
+  - Top Pill (`sm` / `md` / `lg`): displays `↻ 2:10·15:30` (compact) or dedicated 2nd line `↻ 2:10 · 15:30` / `↻ 2:10 · 15:30重置` (with weekly remaining moved neatly next to the main value on line 1).
+  - Left / Right Edge Dock: displays compact reset time (`↻2:10·15:30` / `↻周四15:00`) directly beneath each ring.
+  - Hover Glass Popover: widened slightly (`360px`) so each window bar shows both relative countdown and exact clock time (`2:10后 · 15:30重置`), and harmonized popover hover highlights with the user's accent color.
+
+## v0.9.7 (2026-12-07)
+- **feat(theme)**: Added customizable **Accent Theme Color** across all 4 themes (Light, Dark, Glass Dark, Glass Light) — defaulting to **Sakura Pink (`#d65c8c`)** — with 7 curated color swatch presets plus a non-modal always-on-top **Custom Color Picker (`QColorDialog`)** in Settings → Appearance.
+- **fix(settings-ui)**: Replaced Windows native blue checkboxes (`QCheckBox` & `QListWidget`) with custom rounded indicators filled in the user's accent color and a crisp rendered checkmark icon, harmonized glass right-click menus and dropdown selections, and replaced disabled-grey option buttons with unmistakable solid-accent active pills across Settings (theme cards, window mode, strip style / dock / size, and nav tabs).
+- **feat(settings-dnd)**: Replaced `↑`/`↓` arrow buttons in Settings → Top Bar Order with direct **Drag-and-Drop AI Platform Reordering** (`DraggableOrderList` + `QuotaStrip.set_order`) featuring drag handles (`⠿`), official brand icons, and inline show/hide checkboxes.
+
+## v0.9.6 (2026-12-07)
+- **fix(updater-ui)**: Converted the update prompt, self-check, and multi-device sync dialogs from application-modal (`exec()`) to **non-modal + always-on-top** (`Qt.NonModal`, `Qt.WindowStaysOnTopHint`) with Win32 `SetWindowPos(HWND_TOPMOST)` + `SetForegroundWindow` (`winutil.bring_to_front`). The update popup now surfaces above fullscreen windows, never freezes the pet's right-click/tray menu, and re-clicking "Check Updates" immediately brings an already-open update dialog back to the very front.
+
+## v0.9.5 (2026-12-07)
+- **fix(approval)**: Completely fixed approval/notification cards overlapping or getting stuck unclickable:
+  - Detached replaced widgets immediately (`setParent(None)`) in `clear_layout()` and placed long commands in a bounded scrollable viewer so widgets never overlap or push buttons off-screen.
+  - Auto-hide `MiniHud` while `ApprovalCard` is visible and offset card placement away from the top `QuotaStrip` and pet body so HUD never covers card buttons.
+  - Switched the 600ms misclick lock to `time.monotonic()` with a dedicated unlock timer + 150ms `_on_tick` failsafe unlock, added an always-clickable top-right `×` close button & `Esc` key dismiss, added automatic expiry dismissal, and loosened `PostToolUse` stale-card matching.
+- **feat(custom-api)**: Added a safe AST arithmetic formula evaluator (`eval_path_expr`) supporting `+ - * /` and parentheses; upgraded **OpenRouter** preset to `data.total_credits - data.total_usage` (true remaining USD) and **NewAPI / OneAPI** preset to `data.quota / 500000` (USD).
+- **feat(notify)**: Added **Monthly Spending Budget** alerts, **System Tray Toast notifications**, and **Async Webhook Push** (auto-adapting Feishu/Lark, WeCom, DingTalk, Discord, Slack, and generic JSON) with a one-click Test Push button in Settings.
+- **feat(ux)**: Added **Click-through Mode** (tray, Settings & `Alt+Shift+X` global hotkey), **Multi-monitor unplug recovery** (`screenRemoved`) + **Reset All Window Positions**, live **Skin Thumbnail Preview** in Settings, and clickable **`↗` Official Billing/Usage Portal** links in the top bar popover & context menu.
+- **chore(updater)**: Prepared `updater.py` to recognize both `usage-pet-*` and `claude-pet-*` portable ZIP/EXE names ahead of `v1.0.0`.
+
+## v0.9.2 (2026-12-06)
+- **fix(pet)**: Fixed a regression introduced in `v0.9.1` where `QMovie.CacheAll` cached frame 0 at native resolution before `setScaledSize()` was applied, causing the pet to repeatedly pulse big/small on every GIF loop when pixel-sharp mode was off or after resizing. `QMovie` now always decodes at native size while `Animator.frame()` caches scaled pixmaps uniformly for both smooth and pixel-sharp modes.
+- **chore(license)**: Added MIT `LICENSE`, package metadata, and README license badges.
+
+## v0.9.1 (2026-12-06)
+- **perf(pet)**: Replaced the fixed 60 FPS main loop with a **3-tier adaptive frame rate** (`33ms` ~30 FPS while moving/dragging/hopping, `100ms` 10 FPS while stationary, `500ms` 2 Hz when hidden), deduplicated native `move()` / `SetWindowPos` calls across pet/HUD/bubble windows, enabled `QMovie.CacheAll` for pixel GIFs, and paused GIF decoding automatically whenever the pet is hidden.
+- **perf(timers)**: Switched `ApprovalCard` (`150ms`), `UsagePanel` (`1s`), and `QuotaStrip` (`2s` fullscreen + `10s` tick) timers to strictly on-demand (stopped whenever hidden/disabled), and eliminated redundant 30s Codex stats disk writes when no transcript files changed.
+- **docs(readme)**: Set Simplified Chinese (`README.md`) as the default repository homepage and moved the English README to `README.en.md` (with performance FAQ added to both).
+
+## v0.9.0 (2026-12-06)
+- **chore(brand)**: Rebranded the application, installer, UI headers, onboarding wizard, usage share cards, and CLI entry points (`usage-pet` / `usage-pet-cli` alongside backwards-compatible `claude-pet` aliases) to **Usage Pet** (`xShadowMoon/usage-pet`), while keeping `QSettings`, Credential Manager keys, and portable `.exe` update compatibility 100% seamless for existing users.
+- **docs(readme)**: Redesigned `README.md` & `README.zh-CN.md` with 4 authentic high-DPI UI showcase screenshots (`docs/screenshots/`), a 30-second beginner Quick Start, a clear platform difficulty matrix, and collapsible FAQ; cleaned up legacy v4.1 screenshots and empty folders.
+
+## v0.8.10 (2026-12-04)
+- **feat(ui)**: Upgraded **Claude** (`QuotaPage`), **Codex** (`CodexPage`), and **Gemini / DeepSeek / Copilot / Custom** (`ProvidersPage`) to responsive 2-column Bento layouts in wide window mode so progress bars stay crisp and balanced instead of stretching full-width.
+- **feat(glass)**: Expanded the glass opacity slider from `25%–85%` to **`5%–95%`** (default `38%`) and lowered opacity floors across Qt cards, inner glass boxes, top strip sheen, and Windows DWM Acrylic tint for crystal-clear glass.
+- **fix(strip)**: Unified upper (5h) and lower (weekly) semicircle arc healthy colors to the same platform brand color (independently turning amber/red when a window drops low).
+
+## v0.8.8 – v0.8.9 (2026-12-04)
+- **feat(icons)**: Replaced hand-drawn symbols with 13 authentic official AI brand logos (`128×128` RGBA PNGs with dark/light adaptive variants) embedded directly in `petapp.brand_icons_data` and synced by `updater.py`.
+- **feat(strip)**: Added **Small (`26px`) / Medium (`34px`) / Large (`42px`)** top bar size presets (right-click menu & Settings) and redesigned dual-window gauges into split upper (5h) / lower (weekly) semicircle arcs.
+
+## v0.8.6 (2026-12-04)
+- **fix(glass)**: Eliminated the Windows 11 Acrylic outer halo border by collapsing outer margins to `0` in glass mode, applying `DWMWA_COLOR_NONE`, and aligning 8px hardware corners.
+
+## v0.8.5 (2026-12-03)
+- **feat(onboarding)**: Upgraded `WelcomeDialog` into a 3-step guided wizard (**Appearance & Skin** → **Auto-Detect Local AI Tools** including Claude Code, Codex, Gemini/AG, Gemini CLI, GitHub Copilot, Cursor, OpenCode → **Desktop Mode** `Pet + Strip` / `Pet Only` / `Strip Only`).
+- **feat(reports)**: Added `src/petapp/reports.py` and an export toolbar on the Unified Stats page for 1-click **CSV** (UTF-8-SIG Excel-friendly), **JSON**, and themed **PNG usage share cards** (saved & copied straight to clipboard).
+- **feat(skins)**: Added community `.petpkg` / `.zip` skin package export & safe import (`export_skin_package`, `import_skin_package`) with zip-slip validation and drag-and-drop support onto the pet or Settings page.
+- **feat(dialogue-sound)**: Added `src/petapp/dialogue.py` with 3 built-in dialogue personality packs (**默认元气 Hanaki**, **傲娇模式**, **极简播报**) + custom JSON pack import/template export, custom `.wav` done/waiting chimes, and overnight **Quiet Hours** scheduling.
+- **feat(controls)**: Added tray & global hotkey controls for **Pet-Only Hide (keep Quota Strip)** and **Quick Cycle Theme**, plus 1-click **Copy Diagnostic Info** in Settings with expanded multi-agent diagnostics.
+- **feat(updater)**: Hardened `updater.py` with strict `.sha256` validation & corrupted archive cleanup plus automatic PowerShell rollback backup (`$Rollback`) if an in-place upgrade fails mid-copy.
+- **docs(ci)**: Refreshed bilingual `README.md` / `README.zh-CN.md` with a complete multi-agent support matrix and added an on-demand macOS `.app` build workflow (`.github/workflows/build-macos.yml`).
+
+## v0.7.8 (2026-12-03)
+- **feat(agents)**: Added zero-config **GitHub Copilot** live quota provider (`src/petapp/providers/copilot.py`), background local scanners for **OpenCode** (`opencode.db` + JSON fallback) and **Cline / Roo Code** (`taskHistory.json`), and 1-click **Cursor** hook installation (`~/.cursor/hooks.json`).
+- **feat(glass)**: Added a real-time **Glass Opacity** slider (`25%–85%`, default `52%`) synced across all windows and native Windows Acrylic blur, plus fixed Qt 6 stylesheet caching on hidden `ApprovalCard` frames.
+
+## v0.7.7 (2026-12-03)
+- **fix(actions)**: Added an anti-flicker animation dwell guard (`WORK_STATE_MIN_HOLD_S = 2.8s`) to stop rapid pose flickering during back-to-back tool calls while keeping instant preemption for `waiting`, `done`, `failed`, `idle`, and manual poses.
+
+## v0.7.6 (2026-12-03)
+- **fix(glass)**: Delivered true translucent frosted glass across `UsagePanel`, `QuotaStrip`, `ApprovalCard`, `QuotaHud`, `Bubble`, and context menus (eliminating drop-shadow bleed behind glass cards).
+
+## v0.7.5 (2026-12-03)
+- **feat(ui)**: Introduced the **Dark Pink (`☾ 暗夜粉`)** theme, renamed the built-in default pixel character to **Hanaki**, redesigned the Unified Stats page into per-platform expandable `PlatformSectionCard` blocks, added Gemini CLI scanner + 1-click hooks, universal `POST /agent/event` self-service connector, Zhipu/MiniMax presets, and daily spending alerts.
+
+## v0.6.0 (2026-11-30)
+- **feat(ui)**: Added 1-click **Compact Card ↔ Wide Window** toggle (`⤢` / `⤡`) in `UsagePanel` with independent remembered geometry (wide mode defaults to ~1120×720, resizable up to 1600×900, never fullscreen) and a responsive 2-column `OverviewPage` with a 7-day usage summary.
+- **feat(settings)**: Reorganized `SettingsPage` into 6 cleanly separated sections (**外观与皮肤**, **行为与动作**, **顶部余额栏**, **AI 与审批**, **提醒与热键**, **备份与更新**) with a pinned left navigation sidebar in wide mode, compact 2×3 top pills in compact mode, and a live action status & 1-click pose preview bar.
+- **fix(actions)**: Fixed pet action switching during active AI work — `PostToolUse` now transitions back to `thinking` (or `agent` if subagents remain), `SessionEnd` resets `base_state` to `idle`, Codex `interrupt` / session removal resets immediately instead of lingering for 150s, permission approval restores the real tool action kind (`running`/`working`/`reading`), and quiet transitions sync immediately without waiting for `_sweep`.
+- **feat(hotkeys)**: Added zero-dependency Windows global hotkeys (`src/petapp/hotkeys.py`) for **Boss Key** hide/restore (`Alt+Shift+P`) and **Quick DND** (`Alt+Shift+D`) with tray-click restore and conflict detection.
+- **feat(backup)**: Added pure-Python 1-click `.zip` backup & restore (`src/petapp/backup.py`) for settings, data files, and custom skins (`assets/skins/`) with default secret redaction and zip-slip protection.
+- **feat(providers)**: Added a generic OpenAI-compatible relay (`credit_grants`) preset to custom providers, and updated bilingual README & Configuration documentation.
+
+## v0.5.1 (2026-11-30)
+- **feat(sync)**: Built multi-device sync client (`AgentWorker`) directly into the desktop pet UI (**⇄ 多设备同步** page + quick **⇄ 同步** shortcut in Settings) — no `tools\agent.bat` or manual `agent_config.json` editing required. Supports 1-click pairing code copy/auto-split, live connection test, immediate push, and instant address editing.
+- **fix(sync)**: Filtered out unusable `169.254.x.x` link-local virtual adapter IPs from `sync_hub.local_addresses()` and prioritized Tailscale / `192.168.x.x` LAN addresses.
+- **fix(ui)**: Scoped `QScrollArea` viewport transparent stylesheet to `QWidget#qt_scrollarea_viewport` so `#primary` rose buttons keep full contrast in Light mode.
+
+## v0.5.0 (2026-11-30)
+- **feat(strip)**: Made the top quota bar freely reorderable — fixed `QuotaStrip.move_provider()` skipping disabled providers, added direct cell right-click move/pin-first actions, and added a visual `↑/↓` & visibility order editor in Settings (`⚡ 常用设置`).
+- **feat(packaging)**: Added a zero-admin Windows One-Click Installer (`packaging/claude-pet.iss`, Inno Setup 6) built alongside the portable ZIP in `release.yml` (creates desktop/start menu shortcuts and clean uninstaller automatically).
+- **feat(ui)**: Added an all-in-one **Overview** page (`❖ 总览`) summarizing all enabled AI quotas/balances in the user's strip order with click-to-open cards, plus friendly empty-state action cards in `QuotaPage`.
+- **feat(skins)**: Bundled 2 additional original 16-bit pixel preset skins under `assets/presets/` (**像素橘猫** `preset/cat` and **赛博小机** `preset/bot`) and enabled drag-and-drop import of sprite sheets, GIFs, or skin folders onto the pet or Settings page.
+- **feat(diagnostics)**: Added a 1-click **Copy Diagnostic Info** button in the GUI self-check dialog with automatic secret/API-key redaction.
+
+## v0.4.8 (2026-11-30)
+- **feat(onboarding)**: Added first-launch local AI auto-discovery (`~/.claude`, `~/.codex`, Antigravity) and a 1-screen themed Welcome card (`src/petapp/onboarding.py`) with 1-click in-app Claude Code connection (no `.bat` scripts required).
+- **feat(settings)**: Simplified Settings (`⚙`) into beginner-first top-level cards (3×3 visual skin editor, 6 everyday switches, 1-click Claude Code connect/disconnect & GUI self-check, version & update) while folding power-user knobs into a collapsed `🔧 高级选项` drawer.
+- **feat(updater)**: Added silent daily background update checks (once per 24h) with a subtle `⚙•` badge and one-time gentle bubble when a newer release is available, plus `tools/` mirroring in `apply_update.ps1`.
+- **feat(packaging)**: Embedded a custom multi-size pixel `app.ico` into `claude-pet.exe` and `claude-pet-cli.exe`, and moved helper `.bat`/`.cmd` scripts into `tools/` inside the portable ZIP for a clean root directory.
+- **fix(ui)**: Fixed horizontal text cutoff on the Settings page after switching light/dark theme via `_FitScrollArea` width clamping and horizontal `QSizePolicy.Ignored` on skin controls.
+- **fix(assets)**: Regenerated `assets/default/06_idle.gif` blink frame 3 directly on the base sprite grid so the character no longer jumps in scale when blinking.
+
+## v0.4.7 (2026-11-29)
+- **fix(updater)**: Replaced detached `cmd.exe` updater (`timeout` failure without console) with a UTF-8 BOM PowerShell self-updater (`apply_update.ps1`) that reliably waits for process exit, verifies `claude-pet.exe` & `_internal\python312.dll` unlock before copying, logs to `data\updates\update.log`, and cleanly restarts.
+- **fix(tray)**: Hide system tray icon cleanly on `quit_app()` to prevent ghost tray icons on Windows restart.
+- **ci(release)**: Added a live frozen `claude-pet.exe` startup smoke test to `release.yml` before publishing releases.
+
+## v0.4.6 (2026-11-29)
+- **feat(ui)**: Replaced cramped `◈` button with an equal dynamic provider icon bar (`Claude`, `Codex`, `Gemini`, `DeepSeek`, custom APIs, plus `＋` manage button); clicking any provider opens its dedicated view directly.
+- **feat(skins)**: Added an inline 3×3 visual action-slot grid in Settings (`⚙`) so users can click any action image directly to swap GIF / PNG / WebP files and rename skins inline.
+- **feat(providers)**: Prioritized non-zero DeepSeek currencies (hiding `$0.00` when another currency has balance) and removed raw English quota descriptions from Antigravity/Gemini cards.
+- **fix(behavior)**: Mapped `web` and `bye` away from the napping sprite (`04_smile.gif`) and restricted random wandering/walk animation strictly to `idle` state.
+- **feat(bubble)**: Dynamic 5s–14s reading duration with cursor hover-to-pause (while preserving click-through), stripped shell prefixes & markdown noise from tool/reply summaries.
+
+## v0.4.5 (2026-11-29)
+- **feat(ui)**: Visual 2-column System dashboard with `RingGauge` and `MiniSparkline`, compact icon top bar, opaque dark-mode card, and auto-hidden disabled Codex tab.
+- **fix(updater)**: Fixed `make_url_opener()` callable invocation in `updater.py`.
+
+## v0.4.4 (2026-11-29)
+- **feat(skins)**: Multi-skin manager (`assets/skins/<name>/`, built-in `default`, legacy root fallback) with instant switching.
+- **feat(settings)**: Unified scrollable Settings page (`⚙`) and slim right-click menu.
+- **feat(updater)**: One-click in-app self-updater preserving `data/` and custom skins.
+- **feat(strip)**: Automatically hide disabled providers from the top quota strip.
+
+## v0.4.3 (2026-11-29)
+- **feat(assets)**: Bundled original 16-bit pixel default pet (`assets/default/`), AI prompt guide (`docs/ASSET-PROMPTS.md`), zero-dependency sprite sheet slicer (`sprite_slicer.py`), and pixel-sharp rendering mode.
+
+## v0.4.2 (2026-11-29)
+- **feat(providers)**: Antigravity / Gemini dual-channel quota provider (local RPC + Google OAuth PKCE), global proxy, universal quota alerts, custom POST presets, light/dark themes, auto-hiding strip, and Windows portable ZIP releases.
+
+## v4.1 / v4.0 / v3.x
+- Top quota strip, pluggable provider architecture, DeepSeek balance, custom HTTP APIs, multi-device LAN/Tailscale sync hub & agent, Codex dual-assistant support, hover quota HUD, and Claude Code hooks/approval cards.
