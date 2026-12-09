@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "usage-pet"
-version = "1.1.0.1"
+version = "1.1.1"
 description = "Usage Pet — Lightweight desktop pet & cross-platform AI quota monitor for Claude Code, Codex, Gemini, DeepSeek, GitHub Copilot, Cursor, OpenCode, Cline, and custom APIs."
 readme = "README.md"
 license = { file = "LICENSE" }
