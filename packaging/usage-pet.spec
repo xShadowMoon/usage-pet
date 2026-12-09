@@ -31,6 +31,8 @@ COMMON_HIDDEN = [
     "petapp.dashboard",
     "petapp.unified_stats",
     "petapp.agent_stats",
+    "petapp.wellness",
+    "petapp.wellness_ui",
 ]
 
 CLI_HIDDEN = COMMON_HIDDEN + [

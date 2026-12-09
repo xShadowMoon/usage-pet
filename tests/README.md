@@ -19,5 +19,6 @@ PYTHONPATH=src QT_QPA_PLATFORM=offscreen python -m unittest discover -s tests -v
 | [test_v060.py](test_v060.py) / [test_v080_features.py](test_v080_features.py) / [test_v085_milestone.py](test_v085_milestone.py) | 新手引导、PNG 分享卡、`.petpkg` 皮肤包、台词包与自适应帧率 |
 | [test_v095_features.py](test_v095_features.py) / [test_v097_settings_ux.py](test_v097_settings_ux.py) / [test_v099_milestone.py](test_v099_milestone.py) | 审批卡防卡死、Webhook 推送、自定义强调色、滚轮防误触、单实例唤醒与休眠恢复刷新 |
 | [test_v100_bugfixes.py](test_v100_bugfixes.py) | 卡拖拽（悬停躲鼠标）修复、顶部条与面板防卡拖拽、穿透模式隐藏 HUD 与双击动作保护 |
+| [test_v110_pure_pet_wellness.py](test_v110_pure_pet_wellness.py) | 纯桌宠模式开关、久坐站立倒计时、喝水打卡、20-20-20 护眼、快捷闹钟、下班倒计时、待办、亲密度与日常面板/微胶囊/提醒卡 |
 
 全部测试使用临时目录与本地模拟替身，不会向任何外部 AI 平台发起真实请求。

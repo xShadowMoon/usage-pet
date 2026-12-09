@@ -127,8 +127,15 @@ class Ambient:
         self._away_start = None
         self._last_sit_warn = 0.0
         self._last_late_note = 0.0
+        self.long_sit_s = LONG_SIT_S
 
         self._last_poll = 0.0
+
+    def reset_sit_timer(self, now=None):
+        """手动重置当前连续久坐计时（例如完成一次站立休息后）。"""
+        now = time.time() if now is None else now
+        self._sit_start = now
+        self._last_sit_warn = 0.0
 
     def poll(self, now=None):
         """返回这一轮发生的事件列表。没事就返回空列表。"""
@@ -191,8 +198,9 @@ class Ambient:
             if self._sit_start is None:
                 self._sit_start = now
             sat = now - self._sit_start
-            if (sat >= LONG_SIT_S
-                    and now - self._last_sit_warn >= SIT_COOLDOWN_S):
+            limit_s = max(60.0, float(getattr(self, "long_sit_s", LONG_SIT_S) or LONG_SIT_S))
+            if (sat >= limit_s
+                    and now - self._last_sit_warn >= max(300.0, min(SIT_COOLDOWN_S, limit_s))):
                 self._last_sit_warn = now
                 events.append("long_sit")
 

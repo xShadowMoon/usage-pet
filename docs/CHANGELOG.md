@@ -2,6 +2,15 @@
 
 All notable changes to **Usage Pet** (formerly Claude Pet) are documented in this file.
 
+## v1.1.0 (2026-12-09)
+- **feat(pure-pet)**: Added **Pure Pet & Health Companion Mode** (`ai_mode_on` toggle in Welcome Wizard, Settings → Daily & Health, and pet/tray right-click menu) so non-AI users can enjoy Usage Pet with zero AI polling, no AI quota bars/HUD, and a clean default **🌿 Daily (`日常`)** Bento dashboard — while preserving all AI settings when toggling back anytime.
+- **feat(wellness)**: Added `src/petapp/wellness.py` (`data/wellness.json`, auto-included in backups) and `src/petapp/wellness_ui.py` featuring independently toggleable, customizable health & daily tools:
+  - **Sit Reminder & 1-Click Stand Countdown** (`start_stand` / pause / resume / early complete / cancel, automatically logging stand count & minutes and resetting continuous sit timer).
+  - **Water Reminder & Daily Cup Tracker** (`log_water` +1/-1 undo, customizable interval, daily cup goal & cup mL, auto-postponing next reminder after drinking and celebrating daily goal hits).
+  - **20-20-20 Eye Rest Countdown**, **Pomodoro Focus stats**, **Quick Custom Alarms** (`5/15/30m` or custom label), and **Off-Work Countdown** (`HH:MM` target).
+  - **Today's To-Do Checklist** with pet celebration feedback, plus **7-Day / 30-Day History Bar Charts** (`WellnessHistoryChart`) and **Daily Streak** tracking.
+- **feat(overlays-bond)**: Added **Head-Top Mini Timer Pill (`MiniTimerPill`)** showing live stand/eye/alarm/focus countdowns, **Lightweight Desktop Reminder Action Cards (`ReminderCard`)** with 1-click Stand/Drink/Snooze buttons, and a zero-penalty **Affinity / Mood / Snack Feeding & Floating Heart/Star Particle** system (`bond_enabled` toggleable).
+
 ## v1.0.0 (2026-12-08)
 - **fix(pet-drag)**: Fixed a critical stuck-drag bug where a missed `mouseReleaseEvent` (e.g. interrupted by right-click, Alt+Tab, or popup) combined with `setMouseTracking(True)` caused the pet to repeatedly jump away from the cursor off-screen without recovering. Added `Qt.LeftButton` verification in `Pet`, `QuotaStrip`, and `UsagePanel` `mouseMoveEvent()`, a `tick()` button-state failsafe, virtual-desktop clamping during drag, and clean drag cancellation on `contextMenuEvent` / `focusOutEvent` / `hideEvent` / `dragEnterEvent` / click-through toggle.
 - **fix(ux)**: Suppressed floating `QuotaHud` hover popups while **Click-Through Mode** is enabled, fixed double-click `"wave"` animation being immediately overwritten by `"patted"` on release, prevented `QuotaStrip` from collapsing while its right-click menu is open, restored `hotkey_click_through` on backup import, and hardened all `primaryScreen()` lookups against `None` during monitor hot-plug / RDP / wake transitions.

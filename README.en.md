@@ -29,7 +29,8 @@ Never guess how much quota is left across **Claude Code, Codex, Gemini, DeepSeek
 - **Desktop Approval Cards, Click-Through & Wake Recovery**: Approve or deny Claude Code tool calls right next to your pet; toggle **Click-through Mode** (`Alt+Shift+X`) anytime; automatic quota refresh on sleep/wake and single-instance focus recovery.
 - **1-Click Usage Share Cards & Reports**: Export multi-platform usage to **CSV / JSON** or generate themed **PNG share cards** copied straight to your clipboard.
 - **4 Themes + Custom Accent Color (Pink Default) + 5%–95% Glass Slider**: Switch between **Light**, **Dark**, **Glass Dark**, and **Glass Light** with real Windows Acrylic blur, 7 accent swatches + custom color picker, and themed checkboxes across the entire UI.
-- **3 Built-in 16-bit Pixel Pets + Visual Skin Cards**: Ships with **Hanaki**, **Pixel Cat**, and **Cyber Bot** with 1-click visual thumbnail cards, `.petpkg` skin packs, and 3×3 AI sprite-sheet slicing.
+- **🐾 Pure Pet & Daily Health Companion Mode (Zero-AI Option)**: Toggle AI quota monitoring on or off anytime from the Welcome Wizard, Settings, or tray menu. In **Pure Pet Mode**, all AI polling and top quota bars stay completely off, opening directly to the clean **🌿 Daily** Bento dashboard with **Sit Reminder + 1-Click Stand Countdown**, **Water Reminder + Daily Cup Tracker**, **20-20-20 Eye Rest**, **Pomodoro / Quick Alarm / Off-Work Countdown**, **Today's To-Do List**, **7/30-Day Trend Charts**, **Head-Top Mini Timer Pill**, **Lightweight Reminder Action Cards**, and **Cozy Affinity / Snack Feeding / Floating Heart Particles** (every item independently toggleable and customizable).
+- **3 Built-in 16-bit Pixel Pets + Visual Skin Cards**: Ships with **Witch Hanaki**, **Pixel Cat**, and **Cyber Bot** with 1-click visual thumbnail cards, `.petpkg` skin packs, and 3×3 AI sprite-sheet slicing.
 
 ---
 

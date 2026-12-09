@@ -22,7 +22,7 @@ from PySide6.QtGui import (QColor, QDesktopServices, QFont, QGuiApplication, QIc
 from PySide6.QtWidgets import (QAbstractItemView, QAbstractSpinBox, QButtonGroup, QCheckBox, QColorDialog, QComboBox,
                                QDoubleSpinBox, QFrame, QGraphicsDropShadowEffect, QGridLayout, QHBoxLayout,
                                QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox,
-                               QPlainTextEdit, QPushButton, QScrollArea, QSizeGrip, QSizePolicy, QSlider,
+                               QPlainTextEdit, QPushButton, QScrollArea, QSizeGrip, QSizePolicy, QSlider, QSpinBox,
                                QStackedWidget, QToolButton, QToolTip, QVBoxLayout, QWidget)
 
 from . import winutil
@@ -34,6 +34,7 @@ from .common import (ACCENT_DEFAULT, ACCENT_PRESETS, APP_VERSION, BAD, GITHUB_RE
 from .dashboard import UnifiedStatsPage
 from .sessions import STATE_RGB, clip
 from .sysinfo import SysInfo, fmt_bytes
+from .wellness_ui import WellnessPage
 
 FONT_FAMILIES = ["Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Segoe UI"]
 MODEL_RGB = [ROSE, WEEK, GOOD, WARN, (160, 120, 230), (90, 180, 210)]
@@ -4296,12 +4297,13 @@ class SettingsPage(QWidget):
     """分组清晰的统一设置工作区：支持小卡片（顶部胶囊导航）与大窗口（左侧固定栏导航）无缝切换。"""
 
     SECTIONS = (
-        ("look",   "🎨 外观与皮肤", "🎨 外观"),
-        ("pet",    "🐾 行为与动作", "🐾 行为"),
-        ("strip",  "📊 顶部余额栏", "📊 顶栏"),
-        ("ai",     "🤖 AI 与审批",  "🤖 AI"),
-        ("alerts", "🔔 提醒与热键", "🔔 提醒"),
-        ("system", "💾 备份与更新", "💾 系统"),
+        ("look",     "🎨 外观与皮肤", "🎨 外观"),
+        ("wellness", "🌿 日常与健康", "🌿 日常"),
+        ("pet",      "🐾 行为与动作", "🐾 行为"),
+        ("strip",    "📊 顶部余额栏", "📊 顶栏"),
+        ("ai",       "🤖 AI 与审批",  "🤖 AI"),
+        ("alerts",   "🔔 提醒与热键", "🔔 提醒"),
+        ("system",   "💾 备份与更新", "💾 系统"),
     )
 
     _PREVIEW_STATES = (
@@ -4331,7 +4333,7 @@ class SettingsPage(QWidget):
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(8)
 
-        # ---- 窄屏顶部 2×3 分区胶囊栏 ----
+        # ---- 窄屏顶部分区胶囊栏 ----
         self.pill_wrap = QWidget()
         self.pill_wrap.setAutoFillBackground(False)
         pill_grid = QGridLayout(self.pill_wrap)
@@ -4347,7 +4349,7 @@ class SettingsPage(QWidget):
             pb.setCursor(Qt.PointingHandCursor)
             pb.clicked.connect(lambda _=False, k=key: self.select_section(k))
             self._pill_btns[key] = pb
-            pill_grid.addWidget(pb, idx // 3, idx % 3)
+            pill_grid.addWidget(pb, idx // 4, idx % 4)
         root.addWidget(self.pill_wrap)
 
         # ---- 主体行：宽屏左侧固定导航 + 右侧独立滚动内容区 ----
@@ -4402,6 +4404,7 @@ class SettingsPage(QWidget):
 
         self._section_index = {}
         self._build_look_section()
+        self._build_wellness_section()
         self._build_pet_section()
         self._build_strip_section()
         self._build_ai_section()
@@ -4589,6 +4592,116 @@ class SettingsPage(QWidget):
             art_grid.addWidget(b, idx // 2, idx % 2)
         sb.addLayout(art_grid)
         lay.addWidget(skin_box)
+        lay.addStretch(1)
+
+    # ---- 分区 1.5：日常与健康陪伴（含纯桌宠模式总开关） ----
+    def _build_wellness_section(self):
+        lay = self._add_section_page("wellness")
+
+        # 1. 使用模式切换（AI 额度 + 桌宠 vs 纯桌宠模式）
+        mode_box, mb = make_box()
+        mb.addWidget(make_label("🐾 使用模式（随时可切换，不丢配置）", "h"))
+        mb.addWidget(make_label("不写代码或不想开 AI 额度监控时，切到「纯桌宠模式」自动停用全部 AI 轮询与顶栏，界面更轻更安静。", "tiny", wrap=True))
+        mrow = QHBoxLayout()
+        mrow.setSpacing(6)
+        self.ai_mode_full_btn = self._choice_btn("🤖 AI 额度 + 桌宠", lambda: self._call("set_ai_mode", True))
+        self.ai_mode_pure_btn = self._choice_btn("🐾 纯桌宠陪伴模式", lambda: self._call("set_ai_mode", False))
+        mrow.addWidget(self.ai_mode_full_btn, 1)
+        mrow.addWidget(self.ai_mode_pure_btn, 1)
+        mb.addLayout(mrow)
+        lay.addWidget(mode_box)
+
+        def _spin(lo, hi, val, suffix, key):
+            sp = QSpinBox()
+            sp.setRange(lo, hi)
+            sp.setValue(val)
+            sp.setSuffix(suffix)
+            sp.valueChanged.connect(lambda v, k=key: self._call("update_wellness_pref", **{k: int(v)}))
+            return sp
+
+        # 2. 久坐提醒 & 站立倒计时
+        sit_box, sb = make_box()
+        sb.addWidget(make_label("🧍 久坐提醒与站立倒计时", "h"))
+        self.chk_w_sit = self._chk("开启久坐提醒", lambda on: self._call("update_wellness_pref", sit_enabled=on))
+        sb.addWidget(self.chk_w_sit)
+        s_row = QHBoxLayout()
+        s_row.setSpacing(6)
+        s_row.addWidget(make_label("连续坐满", "sub"))
+        self.spin_sit_interval = _spin(10, 180, 50, " 分钟", "sit_interval_min")
+        s_row.addWidget(self.spin_sit_interval)
+        s_row.addWidget(make_label("目标站立", "sub"))
+        self.spin_stand_target = _spin(1, 30, 5, " 分钟", "stand_target_min")
+        s_row.addWidget(self.spin_stand_target)
+        s_row.addStretch(1)
+        sb.addLayout(s_row)
+        lay.addWidget(sit_box)
+
+        # 3. 喝水提醒与每日目标
+        wat_box, wb = make_box()
+        wb.addWidget(make_label("💧 喝水提醒与打卡目标", "h"))
+        self.chk_w_water = self._chk("开启喝水提醒", lambda on: self._call("update_wellness_pref", water_enabled=on))
+        wb.addWidget(self.chk_w_water)
+        w_row1 = QHBoxLayout()
+        w_row1.setSpacing(6)
+        w_row1.addWidget(make_label("提醒间隔", "sub"))
+        self.spin_water_interval = _spin(10, 240, 60, " 分钟", "water_interval_min")
+        w_row1.addWidget(self.spin_water_interval)
+        w_row1.addWidget(make_label("每日目标", "sub"))
+        self.spin_water_goal = _spin(1, 20, 8, " 杯", "water_goal_cups")
+        w_row1.addWidget(self.spin_water_goal)
+        w_row1.addStretch(1)
+        wb.addLayout(w_row1)
+        w_row2 = QHBoxLayout()
+        w_row2.setSpacing(6)
+        w_row2.addWidget(make_label("每杯容量", "sub"))
+        self.spin_water_ml = _spin(50, 1000, 250, " ml", "water_cup_ml")
+        self.spin_water_ml.setSingleStep(50)
+        w_row2.addWidget(self.spin_water_ml)
+        w_row2.addStretch(1)
+        wb.addLayout(w_row2)
+        lay.addWidget(wat_box)
+
+        # 4. 20-20-20 护眼 & 下班倒计时
+        eye_box, eb = make_box()
+        eb.addWidget(make_label("👀 护眼提醒 & 🌇 下班倒计时", "h"))
+        self.chk_w_eye = self._chk("开启 20-20-20 护眼提醒", lambda on: self._call("update_wellness_pref", eye_enabled=on))
+        eb.addWidget(self.chk_w_eye)
+        e_row = QHBoxLayout()
+        e_row.setSpacing(6)
+        e_row.addWidget(make_label("每隔", "sub"))
+        self.spin_eye_interval = _spin(10, 120, 20, " 分钟", "eye_interval_min")
+        e_row.addWidget(self.spin_eye_interval)
+        e_row.addWidget(make_label("远眺", "sub"))
+        self.spin_eye_rest = _spin(10, 120, 20, " 秒", "eye_rest_sec")
+        e_row.addWidget(self.spin_eye_rest)
+        e_row.addStretch(1)
+        eb.addLayout(e_row)
+
+        ow_row = QHBoxLayout()
+        ow_row.setSpacing(6)
+        self.chk_w_offwork = self._chk("下班倒计时", lambda on: self._call("update_wellness_pref", offwork_enabled=on))
+        ow_row.addWidget(self.chk_w_offwork)
+        self.offwork_time_edit = QLineEdit("18:00")
+        self.offwork_time_edit.setFixedWidth(72)
+        self.offwork_time_edit.setPlaceholderText("18:00")
+        self.offwork_time_edit.editingFinished.connect(
+            lambda: self._call("update_wellness_pref", offwork_time=self.offwork_time_edit.text())
+        )
+        ow_row.addWidget(self.offwork_time_edit)
+        ow_row.addWidget(self._btn("保存", lambda: self._call("update_wellness_pref", offwork_time=self.offwork_time_edit.text())))
+        ow_row.addStretch(1)
+        eb.addLayout(ow_row)
+        lay.addWidget(eye_box)
+
+        # 5. 互动与悬浮展示开关
+        int_box, ib = make_box()
+        ib.addWidget(make_label("💖 陪伴互动与桌面提示", "h"))
+        self.chk_w_bond = self._chk("开启亲密度等级、投喂小点心与头顶飘心特效", lambda on: self._call("update_wellness_pref", bond_enabled=on))
+        self.chk_w_card = self._chk("提醒到点时在桌宠旁弹出轻量操作卡片（一键站立 / 喝水）", lambda on: self._call("update_wellness_pref", reminder_card_enabled=on))
+        self.chk_w_pill = self._chk("站立 / 护眼 / 专注进行时在桌宠头顶显示极简倒计时胶囊", lambda on: self._call("update_wellness_pref", mini_pill_enabled=on))
+        for c in (self.chk_w_bond, self.chk_w_card, self.chk_w_pill):
+            ib.addWidget(c)
+        lay.addWidget(int_box)
         lay.addStretch(1)
 
     # ---- 分区 2：行为与动作 ----
@@ -5185,10 +5298,10 @@ class SettingsPage(QWidget):
     def _toggle_chk(self, text, attr, key):
         return self._chk(text, lambda on, a=attr, k=key: self._call("_toggle", a, k, on))
 
-    def _call(self, name, *args):
+    def _call(self, name, *args, **kwargs):
         fn = getattr(self.pet, name, None)
         if callable(fn):
-            fn(*args)
+            fn(*args, **kwargs)
         self.refresh()
 
     def _on_claude_conn(self):
@@ -5551,6 +5664,43 @@ class SettingsPage(QWidget):
             self.strip_size_lg.setChecked(st_size == "lg")
         self._refresh_strip_order(strip)
 
+        ai_on = bool(getattr(pet, "ai_mode_on", True))
+        self.ai_mode_full_btn.setChecked(ai_on)
+        self.ai_mode_pure_btn.setChecked(not ai_on)
+        for k in ("strip", "ai"):
+            if k in self._pill_btns:
+                self._pill_btns[k].setVisible(ai_on)
+            if k in self._side_btns:
+                self._side_btns[k].setVisible(ai_on)
+        if not ai_on and self._current_section in ("strip", "ai"):
+            self.select_section("wellness")
+
+        w = getattr(pet, "wellness", None)
+        if w is not None:
+            wp = w.prefs
+            self._sync_chk(self.chk_w_sit, wp["sit_enabled"])
+            self._sync_chk(self.chk_w_water, wp["water_enabled"])
+            self._sync_chk(self.chk_w_eye, wp["eye_enabled"])
+            self._sync_chk(self.chk_w_offwork, wp["offwork_enabled"])
+            self._sync_chk(self.chk_w_bond, wp["bond_enabled"])
+            self._sync_chk(self.chk_w_card, wp["reminder_card_enabled"])
+            self._sync_chk(self.chk_w_pill, wp["mini_pill_enabled"])
+            for sp, val in (
+                (self.spin_sit_interval, wp["sit_interval_min"]),
+                (self.spin_stand_target, wp["stand_target_min"]),
+                (self.spin_water_interval, wp["water_interval_min"]),
+                (self.spin_water_goal, wp["water_goal_cups"]),
+                (self.spin_water_ml, wp["water_cup_ml"]),
+                (self.spin_eye_interval, wp["eye_interval_min"]),
+                (self.spin_eye_rest, wp["eye_rest_sec"]),
+            ):
+                if not sp.hasFocus() and sp.value() != int(val):
+                    sp.blockSignals(True)
+                    sp.setValue(int(val))
+                    sp.blockSignals(False)
+            if not self.offwork_time_edit.hasFocus() and self.offwork_time_edit.text() != wp["offwork_time"]:
+                self.offwork_time_edit.setText(wp["offwork_time"])
+
         self._sync_chk(self.chk_wander, getattr(pet, "wander_on", True))
         self._sync_chk(self.chk_follow, getattr(pet, "follow_on", False))
         self._sync_chk(self.chk_physics, getattr(pet, "physics_on", True))
@@ -5799,19 +5949,22 @@ class UsagePanel(QWidget):
         nav_row.setSpacing(4)
         self.overview_button = _nav_chip("总览", "全部 AI 额度与余额总览", self.show_overview)
         self.dashboard_button = _nav_chip("统计", "跨平台统一用量统计看板", self.show_dashboard)
+        self.wellness_button = _nav_chip("日常", "喝水打卡 / 站立倒计时 / 专注 / 待办与陪伴", self.show_wellness)
         self.system_button = _nav_chip("电脑", "CPU / 内存 / 显卡实时状态", self.show_system)
         self.devices_button = _nav_chip("同步", "多设备局域网用量同步", self.show_devices)
-        for nb in (self.overview_button, self.dashboard_button, self.system_button, self.devices_button):
+        for nb in (self.overview_button, self.dashboard_button, self.wellness_button, self.system_button, self.devices_button):
             nav_row.addWidget(nb, 1)
         lay.addLayout(nav_row)
 
         # ---- 统一来源图标栏：每个已开启的 AI 来源平级占一个标签，点「＋ 平台」进统一总开关 ----
-        self.provider_bar_lay = QHBoxLayout()
+        self.provider_bar_wrap = QWidget()
+        self.provider_bar_wrap.setAutoFillBackground(False)
+        self.provider_bar_lay = QHBoxLayout(self.provider_bar_wrap)
         self.provider_bar_lay.setContentsMargins(0, 0, 0, 0)
         self.provider_bar_lay.setSpacing(4)
         self.providers = QButtonGroup(self)
         self.providers.setExclusive(True)
-        lay.addLayout(self.provider_bar_lay)
+        lay.addWidget(self.provider_bar_wrap)
 
         self.tabs_bar = QWidget()
         self.tabs_bar.setAutoFillBackground(False)
@@ -5838,7 +5991,7 @@ class UsagePanel(QWidget):
         self.page_keys = [('claude', 'quota'), ('claude', 'sessions'), ('claude', 'stats'),
                           ('codex', 'quota'), ('codex', 'sessions'), ('codex', 'stats'), ('system', 'system'),
                           ('devices', 'devices'), ('providers', 'providers'), ('settings', 'settings'),
-                          ('overview', 'overview'), ('dashboard', 'dashboard')]
+                          ('overview', 'overview'), ('dashboard', 'dashboard'), ('wellness', 'wellness')]
         self.settings_page = SettingsPage(
             pet, on_toggle_mode=self.set_panel_mode, on_open_providers=lambda: self.show_providers("")
         )
@@ -5850,10 +6003,14 @@ class UsagePanel(QWidget):
         )
         self.dashboard_page = UnifiedStatsPage(hub, pet)
         self.providers_page = ProvidersPage(pet, on_focus_lost=lambda: self.show_providers(""))
+        self.wellness_page = WellnessPage(
+            pet,
+            on_open_settings=lambda: (self.show_settings(), self.settings_page.select_section("wellness")),
+        )
         self.pages = [QuotaPage(hub, pet), SessionsPage(pet, 'claude'), StatsPage(hub, pet),
                       CodexPage(pet), SessionsPage(pet, 'codex'), CodexStatsPage(pet.codex, pet), SystemPage(self.info),
                       self.devices_page, self.providers_page, self.settings_page, self.overview_page,
-                      self.dashboard_page]
+                      self.dashboard_page, self.wellness_page]
         for page in self.pages:
             if page is self.settings_page:
                 # SettingsPage 自带左侧固定导航/顶部胶囊 + 右侧独立滚动区，直接放进 stack 避免双层滚动条
@@ -5883,7 +6040,7 @@ class UsagePanel(QWidget):
         lay.addWidget(self.stack, 1)
 
         # Windows 上 Qt.Tool 无边框窗口从浏览器切回时，点子输入框可能不自动激活键盘焦点：显式激活窗口
-        for cls in (QLineEdit, QPlainTextEdit, QDoubleSpinBox):
+        for cls in (QLineEdit, QPlainTextEdit, QDoubleSpinBox, QSpinBox):
             for inp in self.findChildren(cls):
                 inp.installEventFilter(self)
 
@@ -5913,6 +6070,7 @@ class UsagePanel(QWidget):
         pet.codex.stats_changed.connect(self._on_data)
         self.bind_providers()
         self.select_provider(self.provider)
+        self.sync_ai_mode()
         avail = getattr(pet, "_available_update", None)
         if avail and avail.get("has_update"):
             self.set_update_badge(True, avail.get("tag") or f"v{avail.get('latest', '')}")
@@ -6260,6 +6418,7 @@ class UsagePanel(QWidget):
         self.extra_header.hide()
         self.overview_button.setChecked(False)
         self.dashboard_button.setChecked(False)
+        self.wellness_button.setChecked(False)
         self.system_button.setChecked(False)
         self.devices_button.setChecked(False)
         self.settings_button.setChecked(False)
@@ -6270,11 +6429,26 @@ class UsagePanel(QWidget):
     _EXTRA_TITLES = {
         "overview": "全部 AI 额度总览",
         "dashboard": "跨平台统一统计",
+        "wellness": "日常健康与陪伴",
         "system": "电脑硬件状态",
         "devices": "多设备同步",
         "providers": "AI 平台总开关与接口管理",
         "settings": "设置与更新",
     }
+
+    def sync_ai_mode(self):
+        """根据 pet.ai_mode_on 动态显示/隐藏 AI 专属导航栏，纯桌宠模式下直达清爽「日常」页。"""
+        ai_on = bool(getattr(self.pet, "ai_mode_on", True))
+        self.overview_button.setVisible(ai_on)
+        self.dashboard_button.setVisible(ai_on)
+        self.devices_button.setVisible(ai_on)
+        self.provider_bar_wrap.setVisible(ai_on)
+        if not ai_on:
+            self.tabs_bar.hide()
+            if self.section not in ("wellness", "system", "settings"):
+                self.show_wellness()
+        if hasattr(self, "settings_page"):
+            self.settings_page.refresh()
 
     def _show_extra(self, key, show_title=True):
         self.section = key
@@ -6292,6 +6466,7 @@ class UsagePanel(QWidget):
         self.stack.setCurrentIndex(self.page_keys.index((key, key)))
         self.overview_button.setChecked(key == 'overview')
         self.dashboard_button.setChecked(key == 'dashboard')
+        self.wellness_button.setChecked(key == 'wellness')
         self.system_button.setChecked(key == 'system')
         self.devices_button.setChecked(key == 'devices')
         self.settings_button.setChecked(key == 'settings')
@@ -6308,6 +6483,10 @@ class UsagePanel(QWidget):
         self._provider_pid = ""
         self.dashboard_page._sig = None
         self._show_extra('dashboard')
+
+    def show_wellness(self):
+        self._provider_pid = ""
+        self._show_extra('wellness', show_title=False)
 
     def open_provider_from_overview(self, pid, panel_kind):
         if panel_kind in ("claude", "codex"):
@@ -6335,7 +6514,7 @@ class UsagePanel(QWidget):
         self._show_extra('settings')
 
     def show_tab(self, idx):
-        # 保留老版本命令行里 pet.bat panel <数字> 的页码，也支持字符串名（如 'settings' / 'overview' / 'dashboard'）。
+        # 保留老版本命令行里 pet.bat panel <数字> 的页码，也支持字符串名（如 'settings' / 'overview' / 'dashboard' / 'wellness'）。
         routes = {0: ('claude', 'quota'), 1: ('claude', 'stats'), 2: ('claude', 'sessions'),
                   4: ('codex', 'quota'), 5: ('codex', 'sessions'), 6: ('codex', 'stats')}
         if idx in (3, 'system'):
@@ -6350,6 +6529,8 @@ class UsagePanel(QWidget):
             self.show_overview()
         elif idx in (11, 'dashboard', 'all_stats'):
             self.show_dashboard()
+        elif idx in (12, 'wellness', 'daily'):
+            self.show_wellness()
         elif idx in routes:
             self.navigate(*routes[idx])
 
@@ -6360,19 +6541,26 @@ class UsagePanel(QWidget):
     def refresh(self):
         if not self.isVisible():
             return
+        ai_on = bool(getattr(self.pet, "ai_mode_on", True))
         codex_on = bool(getattr(self.pet, "codex_on", True))
-        self._rebuild_provider_bar()
-        if not codex_on and self.provider == 'codex' and self.section in ('quota', 'sessions', 'stats'):
-            self.navigate('claude', self.section)
+        if ai_on:
+            self._rebuild_provider_bar()
+            if not codex_on and self.provider == 'codex' and self.section in ('quota', 'sessions', 'stats'):
+                self.navigate('claude', self.section)
+                return
+        elif self.section not in ('wellness', 'system', 'settings'):
+            self.show_wellness()
             return
         q = (self.pet.codex.quota if self.provider == 'codex' else self.hub.quota) or {}
         plan = str(q.get("plan") or "").strip()
         self.plan.setText(plan.capitalize())
-        self.plan.setVisible(bool(plan) and self.section not in ('overview', 'dashboard', 'system', 'devices', 'providers', 'settings'))
+        self.plan.setVisible(ai_on and bool(plan) and self.section not in ('overview', 'dashboard', 'wellness', 'system', 'devices', 'providers', 'settings'))
         self.pages[self.stack.currentIndex()].refresh()
         self.status.setText(self._status_text())
 
     def _status_text(self):
+        if self.section == 'wellness':
+            return '纯本地健康记录 · 喝水 / 站立 / 专注 / 护眼 / 待办'
         if self.section == 'overview':
             return '全平台额度与余额总览'
         if self.section == 'dashboard':

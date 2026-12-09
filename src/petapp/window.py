@@ -59,6 +59,8 @@ from . import sync_hub
 from .secret_store import SecretStore
 from .strip import QuotaStrip
 from .usage import UsageHub, cost_for_tokens
+from .wellness import WellnessStore, fmt_mmss
+from .wellness_ui import MiniTimerPill, ReminderCard
 import threading
 
 TICK_ACTIVE_MS = 33             # 拖拽 / 抛飞 / 走路 / 跳跃时约 30 帧，丝滑且唤醒减半
@@ -161,6 +163,7 @@ class Pet(QWidget):
         self.bubble_on = st.value("bubble", True, type=bool)
         self.use_walk_art = st.value("walk_art", True, type=bool)
         self.ambient_on = st.value("ambient", True, type=bool)
+        self.ai_mode_on = st.value("ai_mode_on", True, type=bool)
         self.sit_reminder_on = st.value("sit_reminder", True, type=bool)
         self.focus_minutes = int(st.value("focus_minutes", 25))
         self.hud_on = st.value("hud", True, type=bool)
@@ -231,8 +234,15 @@ class Pet(QWidget):
         self._last_touch_at = time.time()
         self._claude_at = 0.0        # 最后一次真的收到 Claude Code 事件
 
-        # 本地感知 + 专注模式，这两条不依赖任何 AI
+        # 本地感知 + 专注模式 + 日常健康陪伴（纯本地，不依赖任何 AI）
         self.ambient = Ambient()
+        self.wellness = WellnessStore()
+        self.ambient.long_sit_s = self.wellness.prefs["sit_interval_min"] * 60
+        self.sit_reminder_on = bool(self.wellness.prefs["sit_enabled"])
+        self._particles = []
+        self.mini_pill = MiniTimerPill()
+        self.mini_pill.clicked.connect(lambda: self.open_panel(force_show=True, tab="wellness"))
+        self.reminder_card = ReminderCard()
         self.focus_on = False
         self.focus_phase = "work"
         self.focus_end = 0.0
@@ -343,26 +353,31 @@ class Pet(QWidget):
         self._codex_last_quota = {}
 
         self._build_tray()
-        self.usage.start()
-        self.codex.start()
+        if self.ai_mode_on:
+            self.usage.start()
+            self.codex.start()
 
         # ---- 额度来源插件 + 屏幕顶部额度条（和头顶血条用同一份数据） ----
         self.secrets = SecretStore()
         self.providers = {}
-        self.rebuild_providers()
+        if self.ai_mode_on:
+            self.rebuild_providers()
         self.strip = QuotaStrip(lambda: self.providers, self.settings, stats_fn=self._strip_stats_snapshot)
         self.strip.open_page.connect(self.open_provider_page)
         self.strip.open_dashboard.connect(lambda: self.open_panel(force_show=True, tab="dashboard"))
         self.strip.order_changed.connect(self._on_strip_order_changed)
-        QTimer.singleShot(500, self.strip.apply_visibility)
+        if self.ai_mode_on:
+            QTimer.singleShot(500, self.strip.apply_visibility)
+        else:
+            self.strip.hide()
         self.sync = None
         self.sync_store = sync_hub.SyncStore(cost_fn=self._sync_cost)
-        if self.sync_hub_on:
+        if self.ai_mode_on and self.sync_hub_on:
             self.start_sync_hub(quiet=True)
         from . import agent as sync_agent_mod
         self.sync_agent = sync_agent_mod.AgentWorker(on_status=self._on_sync_agent_status_bg)
         _acfg = sync_agent_mod.load_config()
-        if _acfg.get("enabled") and _acfg.get("hub") and _acfg.get("secret"):
+        if self.ai_mode_on and _acfg.get("enabled") and _acfg.get("hub") and _acfg.get("secret"):
             self.sync_agent.start(_acfg)
         self.hotkeys = hotkeys.GlobalHotkeyManager(QApplication.instance())
         self._apply_hotkeys()
@@ -372,7 +387,8 @@ class Pet(QWidget):
                 app_inst.screenRemoved.connect(lambda _sc=None: QTimer.singleShot(300, self._ensure_on_screen))
             except Exception:
                 pass
-        QTimer.singleShot(350, self.on_codex_quota)
+        if self.ai_mode_on:
+            QTimer.singleShot(350, self.on_codex_quota)
         QTimer.singleShot(300, self.on_quota)        # 先用上次存下的额度把血条画出来
         QTimer.singleShot(1800, self.refresh_gemini_local)
 
@@ -1429,8 +1445,394 @@ class Pet(QWidget):
             return
         if tab is not None:
             self.panel.show_tab(tab)
+        elif not getattr(self, "ai_mode_on", True):
+            self.panel.show_tab("wellness")
         self.panel.show_near(self.frameGeometry())
-        self.usage.refresh_quota()
+        if getattr(self, "ai_mode_on", True):
+            self.usage.refresh_quota()
+
+    # ==================================================================
+    # 纯桌宠模式开关 & 日常健康陪伴 / 互动系统
+    # ==================================================================
+
+    def set_ai_mode(self, enabled, announce=True):
+        """切换完整 AI 额度模式 / 纯桌宠健康陪伴模式（所有配置保留，随时可切回）。"""
+        want = bool(enabled)
+        self.ai_mode_on = want
+        self.settings.setValue("ai_mode_on", want)
+        if not want:
+            try:
+                self.usage.stop()
+            except Exception:
+                pass
+            try:
+                self.codex.stop()
+            except Exception:
+                pass
+            for p in list(getattr(self, "providers", {}).values()):
+                if hasattr(p, "stop"):
+                    try:
+                        p.stop()
+                    except Exception:
+                        pass
+            if getattr(self, "hud", None) is not None and self.hud.isVisible():
+                self.hud.hide()
+            if getattr(self, "strip", None) is not None:
+                self.strip.hide()
+            if announce:
+                self.play_once("wave", "已切换到纯桌宠陪伴模式，专心陪你喝水、站立和专注~", hold_ms=3600)
+        else:
+            try:
+                self.usage.start()
+            except Exception:
+                pass
+            try:
+                self.codex.start()
+            except Exception:
+                pass
+            self.rebuild_providers()
+            if getattr(self, "strip", None) is not None:
+                self.strip.apply_visibility()
+            if announce:
+                self.play_once("cheer", "已重新开启 AI 额度监控，欢迎回来~", hold_ms=3200)
+        if self.panel is not None:
+            if hasattr(self.panel, "sync_ai_mode"):
+                self.panel.sync_ai_mode()
+            self.panel.refresh()
+        self._update_tray(force_tip=True)
+        return want
+
+    def spawn_particles(self, kind="heart", count=4):
+        """在桌宠头顶飘起几颗轻量小爱心 / 小星星粒子（仅持续 ~1.2 秒，零待机开销）。"""
+        w = getattr(self, "wellness", None)
+        if w is not None and not w.prefs.get("bond_enabled", True):
+            return
+        if not self.isVisible() or getattr(self, "_boss_hidden", False):
+            return
+        now = time.time()
+        glyphs = ("♥", "❤") if kind == "heart" else ("✦", "★", "✨")
+        for _ in range(max(1, min(8, int(count)))):
+            self._particles.append({
+                "x": random.uniform(-22.0, 22.0),
+                "y": -self.sprite_h() * random.uniform(0.75, 1.02),
+                "vx": random.uniform(-16.0, 16.0),
+                "vy": random.uniform(-48.0, -28.0),
+                "born": now,
+                "life": random.uniform(0.85, 1.25),
+                "glyph": random.choice(glyphs),
+                "kind": kind,
+            })
+        self._particles = self._particles[-18:]
+        self._sync_tick_rate()
+
+    def _step_particles(self, dt, now):
+        if not self._particles:
+            return
+        alive = []
+        for pt in self._particles:
+            age = now - pt["born"]
+            if age < pt["life"]:
+                pt["x"] += pt["vx"] * dt
+                pt["y"] += pt["vy"] * dt
+                alive.append(pt)
+        self._particles = alive
+
+    def _celebrate_level_up(self, res):
+        if isinstance(res, dict) and res.get("leveled_up"):
+            lv = res.get("level", 1)
+            title = self.wellness.level_title(lv)
+            self.spawn_particles("star", 6)
+            self.play_once("cheer", f"🎉 亲密度升到 Lv.{lv}「{title}」啦！谢谢你一直陪着我~", hold_ms=4800)
+            self._beep("done")
+            return True
+        return False
+
+    def _notify_wellness_panel(self):
+        if self.panel is not None and self.panel.isVisible():
+            self.panel.refresh()
+        self._update_tray(force_tip=True)
+
+    def log_water(self, delta=1):
+        res = self.wellness.log_water(delta=delta)
+        if delta > 0:
+            self.spawn_particles("heart", 4)
+            if not self._celebrate_level_up(res):
+                if res["goal_just_hit"]:
+                    self.spawn_particles("star", 6)
+                    self.play_once("cheer", f"💧 耶！今天喝满 {res['goal']} 杯水达标啦，元气满满！", hold_ms=4200)
+                    self._beep("done")
+                else:
+                    self.play_once("patted", f"💧 喝水打卡 +1（今日 {res['cups']}/{res['goal']} 杯）~", hold_ms=3000)
+        self._notify_wellness_panel()
+        return res
+
+    def start_stand(self, minutes=None):
+        secs = self.wellness.start_stand(minutes=minutes)
+        mins = max(1, secs // 60)
+        self.spawn_particles("star", 3)
+        self.play_once("wave", f"🧍 站立倒计时 {mins} 分钟开始！活动一下肩膀吧~", hold_ms=3600)
+        self._place_mini_pill(time.time())
+        self._notify_wellness_panel()
+        return secs
+
+    def toggle_pause_stand(self):
+        if self.wellness.stand_state == "running":
+            self.wellness.pause_stand()
+            self.say("⏸ 站立倒计时已暂停", 2400)
+        elif self.wellness.stand_state == "paused":
+            self.wellness.resume_stand()
+            self.say("▶ 继续站立倒计时，加油！", 2400)
+        self._place_mini_pill(time.time())
+        self._notify_wellness_panel()
+
+    def complete_stand(self, partial=False):
+        res = self.wellness.complete_stand(partial=partial)
+        if res is None:
+            return None
+        if hasattr(self, "ambient") and hasattr(self.ambient, "reset_sit_timer"):
+            self.ambient.reset_sit_timer()
+        self.spawn_particles("star", 5)
+        if not self._celebrate_level_up(res):
+            mins = max(1, int(round(res["elapsed_sec"] / 60.0)))
+            self.play_once("cheer", f"🧍 站立完成！本次 {mins} 分钟（今日已站 {res['stand_count']} 次）~", hold_ms=4200)
+            self._beep("done")
+        self._place_mini_pill(time.time())
+        self._notify_wellness_panel()
+        return res
+
+    def cancel_stand(self):
+        if self.wellness.cancel_stand():
+            self.say("已取消本次站立倒计时", 2400)
+        self._place_mini_pill(time.time())
+        self._notify_wellness_panel()
+
+    def start_eye_rest(self, seconds=None):
+        secs = self.wellness.start_eye(seconds=seconds)
+        self.play_once("resting", f"👀 护眼 {secs} 秒开始，看看 6 米外的远方吧~", hold_ms=3000)
+        self._place_mini_pill(time.time())
+        self._notify_wellness_panel()
+        return secs
+
+    def start_quick_alarm(self, minutes, label=""):
+        secs = self.wellness.start_alarm(minutes, label=label)
+        self.say(f"⏰ 已设好 {minutes} 分钟倒计时：{self.wellness.alarm_label}", 3200)
+        self._place_mini_pill(time.time())
+        self._notify_wellness_panel()
+        return secs
+
+    def cancel_quick_alarm(self):
+        if self.wellness.cancel_alarm():
+            self.say("已取消快捷倒计时", 2400)
+        self._place_mini_pill(time.time())
+        self._notify_wellness_panel()
+
+    def _on_pet_patted(self):
+        res = self.wellness.record_pat()
+        self.spawn_particles("heart", 3)
+        if not self._celebrate_level_up(res):
+            self.play_once("patted")
+        self._notify_wellness_panel()
+
+    def pat_pet_interactive(self):
+        self._on_pet_patted()
+
+    def feed_pet_snack(self):
+        res = self.wellness.feed_snack()
+        if res["ok"]:
+            self.spawn_particles("heart", 5)
+            if not self._celebrate_level_up(res):
+                self.play_once("cheer", res["bubble"], hold_ms=3800)
+        else:
+            self.play_once("patted", res["bubble"], hold_ms=3400)
+        self._notify_wellness_panel()
+        return res
+
+    def add_todo_item(self, text):
+        item = self.wellness.add_todo(text)
+        self._notify_wellness_panel()
+        return item
+
+    def toggle_todo_item(self, todo_id):
+        res = self.wellness.toggle_todo(todo_id)
+        if res and res.get("completed"):
+            self.spawn_particles("star", 4)
+            if not self._celebrate_level_up(res):
+                self.play_once("done", f"✅ 太棒了！完成了「{clip(res['item']['text'], 22)}」~", hold_ms=3600)
+        self._notify_wellness_panel()
+        return res
+
+    def delete_todo_item(self, todo_id):
+        ok = self.wellness.delete_todo(todo_id)
+        self._notify_wellness_panel()
+        return ok
+
+    def clear_done_todos(self):
+        n = self.wellness.clear_done_todos()
+        self._notify_wellness_panel()
+        return n
+
+    def update_wellness_pref(self, **updates):
+        prefs = self.wellness.update_prefs(**updates)
+        self.sit_reminder_on = bool(prefs["sit_enabled"])
+        self.settings.setValue("sit_reminder", self.sit_reminder_on)
+        if hasattr(self, "ambient"):
+            self.ambient.long_sit_s = prefs["sit_interval_min"] * 60
+        self._place_mini_pill(time.time())
+        self._notify_wellness_panel()
+        return prefs
+
+    def _poll_wellness(self, now):
+        w = getattr(self, "wellness", None)
+        if w is None:
+            return
+        amb = getattr(self, "ambient", None)
+        away = bool(amb.away) if amb is not None else False
+        sat_min = amb.sitting_minutes() if amb is not None else None
+        for ev_name, payload in w.tick(now=now, away=away, sit_minutes_ambient=sat_min):
+            self._handle_wellness_event(ev_name, payload)
+
+    def _handle_wellness_event(self, ev_name, payload):
+        quiet = self.dnd or self.is_quiet_now()
+        use_card = bool(self.wellness.prefs.get("reminder_card_enabled", True)) and not getattr(self, "_boss_hidden", False)
+        anchor = self.frameGeometry() if self.isVisible() else None
+
+        if ev_name == "stand_done":
+            if hasattr(self, "ambient") and hasattr(self.ambient, "reset_sit_timer"):
+                self.ambient.reset_sit_timer()
+            self.spawn_particles("star", 6)
+            if not self._celebrate_level_up(payload):
+                mins = max(1, int(round(payload["elapsed_sec"] / 60.0)))
+                msg = f"🧍 站立 {mins} 分钟完成！今日已站 {payload['stand_count']} 次，久坐计时已重置~"
+                self.play_once("cheer", msg, hold_ms=4800)
+                if not quiet:
+                    self._beep("done")
+                    self.notify_external("站立完成", msg)
+            self._notify_wellness_panel()
+            return
+
+        if ev_name == "eye_done":
+            self.spawn_particles("star", 4)
+            if not self._celebrate_level_up(payload):
+                msg = f"👀 护眼远眺完成！眼睛放松好啦（今日第 {payload['eye_count']} 次）~"
+                self.play_once("done", msg, hold_ms=3800)
+                if not quiet:
+                    self._beep("done")
+            self._notify_wellness_panel()
+            return
+
+        if ev_name == "alarm_done":
+            label = payload.get("label") or "定时倒计时"
+            msg = f"⏰ 到点啦：{label}！"
+            self.play_once("waiting", msg, hold_ms=5200)
+            self._hop()
+            if not quiet:
+                self._beep("waiting")
+                self.notify_external("快捷倒计时到点", msg)
+            if use_card and not self.card.isVisible():
+                self.reminder_card.show_reminder(
+                    "⏰ 倒计时到点啦",
+                    f"你设定的「{label}」时间到了。",
+                    "知道了",
+                    lambda: None,
+                    anchor_rect=anchor,
+                )
+            self._notify_wellness_panel()
+            return
+
+        if ev_name == "offwork_reached":
+            t_str = payload.get("time", "18:00")
+            msg = f"🎉 {t_str} 啦！辛苦了一天，准备下班好好放松吧~"
+            self.spawn_particles("star", 6)
+            self.play_once("cheer", msg, hold_ms=5600)
+            if not quiet:
+                self._beep("done")
+                self.notify_external("下班时间到", msg)
+            self._notify_wellness_panel()
+            return
+
+        # 以下为周期提醒：勿扰或静音时段温和跳过弹窗与提示音
+        if quiet or self._dragging:
+            return
+
+        if ev_name == "sit_due":
+            sat_m = payload.get("sat_min", self.wellness.prefs["sit_interval_min"])
+            stand_m = payload.get("stand_min", self.wellness.prefs["stand_target_min"])
+            msg = f"🧍 已经连续坐了 {sat_m} 分钟啦，站起来活动 {stand_m} 分钟吧~"
+            self.play_once("stretch", msg, hold_ms=5000)
+            self._beep("waiting")
+            self.notify_external("久坐提醒", msg)
+            if use_card and not self.card.isVisible():
+                self.reminder_card.show_reminder(
+                    "🧍 久坐提醒",
+                    f"已连续用电脑约 {sat_m} 分钟，起来舒展一下吧！",
+                    f"🧍 开始站立（{stand_m}分）",
+                    self.start_stand,
+                    snooze_text="10分后再说",
+                    snooze_cb=lambda: self.wellness.snooze_sit(10),
+                    anchor_rect=anchor,
+                )
+        elif ev_name == "water_due":
+            cups = payload.get("cups", 0)
+            goal = payload.get("goal", 8)
+            msg = f"💧 该喝口水啦！今天已喝 {cups}/{goal} 杯~"
+            self.play_once("wave", msg, hold_ms=4800)
+            self._beep("waiting")
+            self.notify_external("喝水提醒", msg)
+            if use_card and not self.card.isVisible():
+                self.reminder_card.show_reminder(
+                    "💧 喝水提醒",
+                    f"补充水分啦～今日进度 {cups} / {goal} 杯。",
+                    "💧 喝了一杯 (+1)",
+                    lambda: self.log_water(1),
+                    snooze_text="15分后再说",
+                    snooze_cb=lambda: self.wellness.snooze_water(15),
+                    anchor_rect=anchor,
+                )
+        elif ev_name == "eye_due":
+            secs = payload.get("rest_sec", 20)
+            msg = f"👀 20-20-20 护眼时间：远眺 {secs} 秒让眼睛歇歇吧~"
+            self.play_once("resting", msg, hold_ms=4600)
+            if use_card and not self.card.isVisible():
+                self.reminder_card.show_reminder(
+                    "👀 20-20-20 护眼提醒",
+                    f"看屏幕一阵子了，眺望 6 米外放松 {secs} 秒吧。",
+                    f"👀 开始护眼（{secs}秒）",
+                    self.start_eye_rest,
+                    snooze_text="10分后再说",
+                    snooze_cb=lambda: self.wellness.snooze_eye(10),
+                    anchor_rect=anchor,
+                )
+
+    def _place_mini_pill(self, now):
+        pill = getattr(self, "mini_pill", None)
+        w = getattr(self, "wellness", None)
+        if pill is None or w is None:
+            return
+        if (not self.isVisible() or getattr(self, "_boss_hidden", False)
+                or not w.prefs.get("mini_pill_enabled", True)
+                or self.card.isVisible() or self._is_menu_open()):
+            if pill.isVisible():
+                pill.hide()
+            return
+        info = w.active_countdown(
+            now=now,
+            focus_on=bool(getattr(self, "focus_on", False)),
+            focus_phase=getattr(self, "focus_phase", "work"),
+            focus_end=float(getattr(self, "focus_end", 0.0) or 0.0),
+        )
+        if not info:
+            if pill.isVisible():
+                pill.hide()
+            return
+        frac = info["rem"] / max(1, info["total"])
+        pill.set_countdown(info["text"], kind=info["kind"], frac=frac)
+        top = self._head_top() + 4
+        if self.hud.isVisible():
+            top = self.hud.y() - 4
+        pill.anchor_to(self.x() + self.width() / 2, top)
+        if not pill.isVisible():
+            pill.show()
+            pill.raise_()
 
     # ==================================================================
     # 多设备同步中心
@@ -1773,6 +2175,7 @@ class Pet(QWidget):
             or abs(self.lean) > 0.05
             or abs(self.squash - 1.0) > 0.005
             or abs(self._speed_x) > 4.0
+            or bool(getattr(self, "_particles", None))
         )
         return TICK_ACTIVE_MS if active else TICK_IDLE_MS
 
@@ -1797,6 +2200,8 @@ class Pet(QWidget):
 
     def refresh_all_quotas(self, force=True):
         """立刻刷新全部已启用 AI 平台的实时额度（供休眠唤醒/网络恢复或手动触发）。"""
+        if not getattr(self, "ai_mode_on", True):
+            return
         if getattr(self, "fetch_quota_on", True) and getattr(self, "usage", None) is not None:
             try:
                 self.usage.refresh_quota(force=force)
@@ -1881,16 +2286,19 @@ class Pet(QWidget):
         raw = (self.ax - prev_ax) / dt
         self._speed_x += (raw - self._speed_x) * min(1.0, dt * 12.0)
 
+        self._step_particles(dt, now)
         self._settle_visuals(dt)
         self._update_visual()
         self._sync_geometry()
         pix_key = self._pix.cacheKey() if not self._pix.isNull() else 0
+        part_sig = len(self._particles) and round(now, 2)
         paint_sig = (pix_key, self.anchor_in_window(), round(self.lean, 3), round(self.squash, 3),
-                     self.facing, self._flip)
+                     self.facing, self._flip, part_sig)
         if paint_sig != self._paint_sig:
             self._paint_sig = paint_sig
             self.update()
         self._place_hud(now)
+        self._place_mini_pill(now)
         if self.bubble.isVisible():
             self._place_bubble()
         if self.card.isVisible() and self._card_anchor is not None:
@@ -1905,8 +2313,9 @@ class Pet(QWidget):
             self._stats_day = self._today()
             self.stats = {}
             self._save_stats()
+        self._poll_wellness(now)
         self.tracker.cleanup(self.idle_cleanup_min * 60, now)
-        if now - getattr(self, "_status_files_at", 0) > 5:
+        if getattr(self, "ai_mode_on", True) and now - getattr(self, "_status_files_at", 0) > 5:
             # hook 漏掉的"等你确认"，从 Claude Code 自己的状态文件里补上
             self._status_files_at = now
             try:
@@ -1941,7 +2350,7 @@ class Pet(QWidget):
                     if not self._overlay_until:
                         self._apply_state("sleeping")
 
-        if now - getattr(self, "_gemini_scan_at", 0.0) > 300:
+        if getattr(self, "ai_mode_on", True) and now - getattr(self, "_gemini_scan_at", 0.0) > 300:
             self.refresh_gemini_local()
         if now - self._last_rescue > 2.0:
             self._last_rescue = now
@@ -2088,8 +2497,10 @@ class Pet(QWidget):
             if event is None:
                 continue
 
-            # 久坐和深夜是提醒，什么时候都可以说（勿扰或定时静音时段除外）
+            # 久坐提醒已升级由 wellness 引擎接管（支持自定义间隔与一键站立倒计时），这里保留深夜提醒
             if event in ("stretch", "late"):
+                if event == "stretch" and getattr(self, "wellness", None) is not None:
+                    continue
                 if event == "stretch" and not self.sit_reminder_on:
                     continue
                 if self._dragging or self.dnd or self.is_quiet_now(now):
@@ -2114,6 +2525,7 @@ class Pet(QWidget):
         self.focus_end = time.time() + self.focus_minutes * 60
         self._overlay_until = 0.0
         self.set_base_state("working", f"专注 {self.focus_minutes} 分钟，开始")
+        self._place_mini_pill(time.time())
 
     def stop_focus(self):
         if not self.focus_on:
@@ -2122,6 +2534,7 @@ class Pet(QWidget):
         self.focus_end = 0.0
         self._overlay_until = 0.0
         self.set_base_state("idle", "专注结束")
+        self._place_mini_pill(time.time())
 
     def _poll_focus(self, now):
         if not self.focus_on or now < self.focus_end:
@@ -2130,7 +2543,12 @@ class Pet(QWidget):
             self.focus_phase = "rest"
             self.focus_end = now + FOCUS_REST_MIN * 60
             self.base_state = "resting"
-            self.play_once("done", f"{self.focus_minutes} 分钟到了，歇 {FOCUS_REST_MIN} 分钟")
+            res = self.wellness.record_focus_completed(self.focus_minutes, now=now) if getattr(self, "wellness", None) else None
+            self.spawn_particles("star", 5)
+            if not self._celebrate_level_up(res):
+                self.play_once("done", f"🍅 {self.focus_minutes} 分钟专注完成！歇 {FOCUS_REST_MIN} 分钟吧~")
+                self._beep("done")
+            self._notify_wellness_panel()
         else:
             self.focus_phase = "work"
             self.focus_end = now + self.focus_minutes * 60
@@ -2348,7 +2766,10 @@ class Pet(QWidget):
     def _place_bubble(self):
         top = self._head_top()
         if self.hud.isVisible():
-            top = self.hud.y() - 2
+            top = min(top, self.hud.y() - 2)
+        pill = getattr(self, "mini_pill", None)
+        if pill is not None and pill.isVisible():
+            top = min(top, pill.y() - 2)
         self.bubble.anchor_to(self.x() + self.width() / 2, top)
 
     def _place_hud(self, now):
@@ -2366,7 +2787,8 @@ class Pet(QWidget):
         return bool(getattr(self, "_menu_open", False) or QApplication.activePopupWidget() is not None)
 
     def _sync_hud_hover(self, now, position=None):
-        if (not self.hud_on or not self.isVisible() or self.card.isVisible()
+        if (not getattr(self, "ai_mode_on", True)
+                or not self.hud_on or not self.isVisible() or self.card.isVisible()
                 or self._is_menu_open() or getattr(self, "click_through_on", False)):
             if self.hud.isVisible():
                 self.hud.hide()
@@ -2442,6 +2864,24 @@ class Pet(QWidget):
         sx = mirror * (1.0 + (1.0 - sy) * 0.7)
         p.scale(sx, sy)
         p.drawPixmap(int(-pix.width() / 2), int(-pix.height()), pix)
+        if getattr(self, "_particles", None):
+            p.resetTransform()
+            p.setRenderHint(QPainter.Antialiasing, True)
+            now = time.time()
+            ap = accent_palette(dark=False)
+            sr, sg, sb = ap["solid"]
+            f = p.font()
+            f.setPixelSize(13)
+            f.setBold(True)
+            p.setFont(f)
+            for pt in self._particles:
+                prog = max(0.0, min(1.0, (now - pt["born"]) / max(0.05, pt["life"])))
+                alpha = int(255 * (1.0 - prog))
+                col = QColor(sr, sg, sb, alpha) if pt["kind"] == "heart" else QColor(246, 192, 56, alpha)
+                p.setPen(col)
+                px = int(cx + pt["x"])
+                py = int(by + pt["y"])
+                p.drawText(px - 10, py - 10, 20, 20, Qt.AlignCenter, pt["glyph"])
 
     # ==================================================================
     # 鼠标
@@ -2519,7 +2959,10 @@ class Pet(QWidget):
         self._last_touch_at = time.time()
 
         if not was_drag:
-            self.play_once("patted")
+            if getattr(self, "wellness", None) is not None:
+                self._on_pet_patted()
+            else:
+                self.play_once("patted")
         else:
             self._throw()
             self._save_position()
@@ -2628,6 +3071,12 @@ class Pet(QWidget):
             parts.append(f"{waiting} 个等你")
         return "，".join(parts)
 
+    def _refresh_wellness_overlays_theme(self):
+        if getattr(self, "mini_pill", None) is not None:
+            self.mini_pill.update()
+        if getattr(self, "reminder_card", None) is not None:
+            self.reminder_card.apply_theme(self.theme)
+
     def set_theme_mode(self, name):
         self.theme = set_theme(name)
         self.settings.setValue("theme", self.theme)
@@ -2637,6 +3086,7 @@ class Pet(QWidget):
             self.hud.update()
         self.bubble.update()
         self.card.apply_theme(self.theme)
+        self._refresh_wellness_overlays_theme()
         if getattr(self, "strip", None) is not None:
             self.strip.refresh(force=True)
             if hasattr(self.strip, "_sync_win_glass"):
@@ -2654,6 +3104,7 @@ class Pet(QWidget):
             self.hud.update()
         self.bubble.update()
         self.card.apply_theme(self.theme)
+        self._refresh_wellness_overlays_theme()
         if getattr(self, "strip", None) is not None:
             self.strip.refresh(force=True)
             if hasattr(self.strip, "_sync_win_glass"):
@@ -2672,6 +3123,7 @@ class Pet(QWidget):
             self.hud.update()
         self.bubble.update()
         self.card.apply_theme(self.theme)
+        self._refresh_wellness_overlays_theme()
         if getattr(self, "strip", None) is not None:
             self.strip.refresh(force=True)
         if getattr(self, "panel", None) is not None and hasattr(self.panel, "apply_theme"):
@@ -2702,21 +3154,63 @@ class Pet(QWidget):
                     f"QMenu::item:selected {{ background: rgba({sr}, {sg}, {sb}, 36); color: rgb({tr}, {tg}, {tb}); }}"
                     "QMenu::separator { height: 1px; background: rgba(130, 152, 188, 60); margin: 4px 8px; }"
                 )
+        ai_on = bool(getattr(self, "ai_mode_on", True))
+        w = getattr(self, "wellness", None)
         self._info(menu, f"当前：{STATES[self.state]['label']}{self.focus_left_text()}")
-        self._info(menu, self.usage.brief())
-        self._info(menu, self._sessions_line())
-        self._info(menu, f"端口 {self.port}" if self.port else "端口未启动")
+        if ai_on:
+            self._info(menu, self.usage.brief())
+            self._info(menu, self._sessions_line())
+            self._info(menu, f"端口 {self.port}" if self.port else "端口未启动")
+        elif w is not None:
+            rec = w.today_record()
+            self._info(menu, f"💧 今日喝水 {rec['water_cups']}/{w.prefs['water_goal_cups']} 杯 · 🧍 站立 {rec['stand_count']} 次")
         menu.addSeparator()
 
-        act = QAction("用量面板", menu)
-        act.triggered.connect(lambda: self.open_panel(force_show=True))
-        menu.addAction(act)
-        act = QAction("统一统计看板", menu)
-        act.triggered.connect(lambda: self.open_panel(force_show=True, tab="dashboard"))
-        menu.addAction(act)
-        act = QAction("今日摘要", menu)
-        act.triggered.connect(self.show_stats)
-        menu.addAction(act)
+        if w is not None:
+            act_w = QAction("🌿 日常与健康面板", menu)
+            act_w.triggered.connect(lambda: self.open_panel(force_show=True, tab="wellness"))
+            menu.addAction(act_w)
+
+            rec = w.today_record()
+            act_drink = QAction(f"💧 喝了一杯 (+1)（{rec['water_cups']}/{w.prefs['water_goal_cups']}）", menu)
+            act_drink.triggered.connect(lambda: self.log_water(1))
+            menu.addAction(act_drink)
+
+            if w.stand_state in ("running", "paused"):
+                rem = fmt_mmss(w.stand_remaining_sec())
+                act_stand = QAction(f"✓ 完成站立（剩余 {rem}）", menu)
+                act_stand.triggered.connect(lambda: self.complete_stand(partial=True))
+                menu.addAction(act_stand)
+            else:
+                act_stand = QAction(f"🧍 开始站立倒计时（{w.prefs['stand_target_min']} 分钟）", menu)
+                act_stand.triggered.connect(lambda: self.start_stand())
+                menu.addAction(act_stand)
+
+            if w.prefs.get("bond_enabled", True):
+                left = w.feeds_remaining()
+                act_feed = QAction(f"🍰 投喂小点心（今日剩 {left} 次）", menu)
+                act_feed.setEnabled(left > 0)
+                act_feed.triggered.connect(self.feed_pet_snack)
+                menu.addAction(act_feed)
+            menu.addSeparator()
+
+        if ai_on:
+            act = QAction("用量面板", menu)
+            act.triggered.connect(lambda: self.open_panel(force_show=True))
+            menu.addAction(act)
+            act = QAction("统一统计看板", menu)
+            act.triggered.connect(lambda: self.open_panel(force_show=True, tab="dashboard"))
+            menu.addAction(act)
+            act = QAction("今日摘要", menu)
+            act.triggered.connect(self.show_stats)
+            menu.addAction(act)
+
+        pure_act = QAction("🐾 纯桌宠模式（关闭 AI 额度监控）", menu)
+        pure_act.setCheckable(True)
+        pure_act.setChecked(not ai_on)
+        pure_act.triggered.connect(lambda checked=False: self.set_ai_mode(not checked))
+        menu.addAction(pure_act)
+
         from .common import THEME_LABELS, THEME_ORDER
         theme_menu = menu.addMenu(f"主题风格（{THEME_LABELS.get(get_theme(), get_theme())}）")
         t_grp = QActionGroup(theme_menu)
@@ -2733,11 +3227,12 @@ class Pet(QWidget):
         next_t.triggered.connect(self.cycle_theme_quick)
         theme_menu.addAction(next_t)
 
-        pet_hide_act = QAction("仅隐藏桌宠（保留灵动岛）", menu)
-        pet_hide_act.setCheckable(True)
-        pet_hide_act.setChecked(bool(getattr(self, "_pet_only_hidden", False)))
-        pet_hide_act.triggered.connect(lambda checked=False: self.set_pet_only_hidden(checked))
-        menu.addAction(pet_hide_act)
+        if ai_on:
+            pet_hide_act = QAction("仅隐藏桌宠（保留灵动岛）", menu)
+            pet_hide_act.setCheckable(True)
+            pet_hide_act.setChecked(bool(getattr(self, "_pet_only_hidden", False)))
+            pet_hide_act.triggered.connect(lambda checked=False: self.set_pet_only_hidden(checked))
+            menu.addAction(pet_hide_act)
 
         ct_act = QAction("鼠标穿透（桌宠不拦截点击）", menu)
         ct_act.setCheckable(True)
@@ -3994,17 +4489,27 @@ class Pet(QWidget):
                 p.drawEllipse(QRectF(38, 38, 24, 24))
                 p.end()
             self.tray.setIcon(QIcon(pm))
-        lines = [f"Claude + Codex · {STATES[self.state]['label']}", "Claude：" + self.usage.brief()]
-        if self.codex_on:
-            lines.append("Codex：" + self.codex.brief())
-        for p in getattr(self, "providers", {}).values():
-            if p.kind in ("claude", "codex"):
-                continue
-            st = p.state()
-            if st["windows"]:
-                lines.append(f"{st['name']}：{quota_providers.win_value_text(st['windows'][0])}")
-        if self.tracker.sessions:
-            lines.append(self._sessions_line())
+        if not getattr(self, "ai_mode_on", True):
+            w = getattr(self, "wellness", None)
+            lines = [f"Usage Pet · {STATES[self.state]['label']}"]
+            if w is not None:
+                rec = w.today_record()
+                lines.append(f"💧 喝水 {rec['water_cups']}/{w.prefs['water_goal_cups']} 杯 · 🧍 站立 {rec['stand_count']} 次")
+                cd = w.active_countdown(focus_on=self.focus_on, focus_phase=self.focus_phase, focus_end=self.focus_end)
+                if cd:
+                    lines.append(cd["text"])
+        else:
+            lines = [f"Usage Pet · {STATES[self.state]['label']}", "Claude：" + self.usage.brief()]
+            if self.codex_on:
+                lines.append("Codex：" + self.codex.brief())
+            for p in getattr(self, "providers", {}).values():
+                if p.kind in ("claude", "codex"):
+                    continue
+                st = p.state()
+                if st["windows"]:
+                    lines.append(f"{st['name']}：{quota_providers.win_value_text(st['windows'][0])}")
+            if self.tracker.sessions:
+                lines.append(self._sessions_line())
         tip = "\n".join(lines)
         if tip != self._tray_tip or force_tip:
             self._tray_tip = tip
@@ -4103,6 +4608,10 @@ class Pet(QWidget):
             self._boss_hidden = True
             self.bubble.dismiss()
             self.hud.hide()
+            if getattr(self, "mini_pill", None) is not None:
+                self.mini_pill.hide()
+            if getattr(self, "reminder_card", None) is not None:
+                self.reminder_card.dismiss()
             self.card.clear()
             if self.panel is not None:
                 self.panel.hide()
@@ -4114,7 +4623,7 @@ class Pet(QWidget):
             if not getattr(self, "_pet_only_hidden", False):
                 self.show()
                 self.raise_()
-            if getattr(self, "strip", None) is not None:
+            if getattr(self, "ai_mode_on", True) and getattr(self, "strip", None) is not None:
                 self.strip.apply_visibility()
             if self.pending:
                 self._show_next_card()
@@ -4128,13 +4637,17 @@ class Pet(QWidget):
         if want:
             self.bubble.dismiss()
             self.hud.hide()
+            if getattr(self, "mini_pill", None) is not None:
+                self.mini_pill.hide()
+            if getattr(self, "reminder_card", None) is not None:
+                self.reminder_card.dismiss()
             self.hide()
         else:
             self._boss_hidden = False
             self.show()
             self.raise_()
             self.say("我出来啦~", 2200)
-        if getattr(self, "strip", None) is not None and not self._boss_hidden:
+        if getattr(self, "ai_mode_on", True) and getattr(self, "strip", None) is not None and not self._boss_hidden:
             self.strip.apply_visibility()
         if self.card.isVisible():
             self._place_card()
@@ -4241,7 +4754,14 @@ class Pet(QWidget):
         self.sound_waiting_path = str(self.settings.value("sound_waiting_path", "") or "")
         new_skin = str(self.settings.value("skin", self.skin) or "default")
         self.set_skin(new_skin)
-        self.rebuild_providers()
+        if getattr(self, "wellness", None) is not None:
+            self.wellness.load()
+            self.ambient.long_sit_s = self.wellness.prefs["sit_interval_min"] * 60
+        want_ai = self.settings.value("ai_mode_on", self.ai_mode_on, type=bool)
+        if want_ai != self.ai_mode_on:
+            self.set_ai_mode(want_ai, announce=False)
+        elif self.ai_mode_on:
+            self.rebuild_providers()
         self.boss_key = str(self.settings.value("hotkey_boss", self.boss_key) or "")
         self.dnd_key = str(self.settings.value("hotkey_dnd", self.dnd_key) or "")
         self.pet_hide_key = str(self.settings.value("hotkey_pet_hide", self.pet_hide_key) or "")
@@ -4261,10 +4781,16 @@ class Pet(QWidget):
     def quit_app(self):
         self._save_position()
         self._save_stats()
+        if getattr(self, "wellness", None) is not None:
+            self.wellness.save()
         self.settings.sync()
         self._drop_cards()
         self.bubble.dismiss()
         self.hud.hide()
+        if getattr(self, "mini_pill", None) is not None:
+            self.mini_pill.hide()
+        if getattr(self, "reminder_card", None) is not None:
+            self.reminder_card.dismiss()
         self.card.hide()
         if self.panel is not None:
             self.panel.hide()

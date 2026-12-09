@@ -10,7 +10,8 @@
 | [panel.py](panel.py) | 2 列 Bento 面板、设置页（自定义强调色、拖拽排序、皮肤卡片、免责与关于） |
 | [strip.py](strip.py) | 顶部双半圆额度条（小/中/大 3 档、重置时刻、边缘竖条与悬停玻璃浮窗） |
 | [dashboard.py](dashboard.py) / [reports.py](reports.py) | 跨平台统一统计大盘、CSV/JSON 导出与一键 PNG 分享卡片生成 |
-| [onboarding.py](onboarding.py) | 首次启动 3 步新手引导与本机 AI 工具自动扫描 |
+| [wellness.py](wellness.py) / [wellness_ui.py](wellness_ui.py) | 纯桌宠健康陪伴引擎（久坐/站立倒计时、喝水打卡、护眼、闹钟、下班倒计时、待办与亲密度）与「🌿 日常」面板/头顶微胶囊/轻量提醒卡 |
+| [onboarding.py](onboarding.py) | 首次启动 3 步新手引导（支持一键选择「AI 完整模式」或「纯桌宠模式」）与本机 AI 工具自动扫描 |
 | [approval.py](approval.py) / [hud.py](hud.py) / [bubble.py](bubble.py) | 桌宠审批卡、头顶浮动血条与气泡提示 |
 | [animator.py](animator.py) / [sprite_slicer.py](sprite_slicer.py) | 多皮肤 GIF 解码、`.petpkg` 皮肤包与零 Pillow 依赖 3×3 绿幕切图器 |
 | [brand_icons.py](brand_icons.py) / [brand_icons_data.py](brand_icons_data.py) | 13 款深浅自适应官方品牌图标加载与内嵌数据 |
