@@ -20,11 +20,12 @@ _SECRET_DATA_FILES = {
 }
 _SKIP_DATA_DIRS = {"updates", "__pycache__", "tmp"}
 _SKIP_DATA_EXTS = (".log", ".tmp", ".lock", ".bak")
-_URL_CRED_RE = re.compile(r"(https?://)([^/@\s]+)@")
+_URL_CRED_RE = re.compile(r"([a-zA-Z][a-zA-Z0-9+.-]*://)([^/@\s]+)@")
+_SECRET_SETTING_KEYS = ("webhook_url", "sync_secret", "api_key", "apikey", "token", "secret", "password")
 
 
 def _is_safe_arcname(name):
-    if not name or "\\" in name or name.startswith("/") or name.startswith("~"):
+    if not name or "\x00" in name or "\\" in name or name.startswith("/") or name.startswith("~"):
         return False
     if ":" in name.split("/")[0]:
         return False
@@ -49,8 +50,12 @@ def _sanitize_settings(settings_dict, include_secrets=False):
             val = [x for x in v if isinstance(x, (str, int, float, bool))]
         else:
             continue
-        if not include_secrets and k == "proxy_url" and isinstance(val, str):
-            val = _redact_url(val)
+        if not include_secrets and isinstance(val, str):
+            lk = k.lower()
+            if lk == "webhook_url" or any(tok in lk for tok in ("secret", "token", "password", "api_key", "apikey")):
+                val = ""
+            elif "://" in val:
+                val = _redact_url(val)
         out[k] = val
     return out
 
@@ -143,12 +148,32 @@ def import_backup(src_zip, data_dir=DATA_DIR, asset_dir=ASSET_DIR):
         ):
             raise ValueError("这不是有效的 Claude Pet 备份包")
 
+        # 先全量校验所有路径，保证发现任一恶意条目时零文件落盘（原子拒绝）
+        base_data = os.path.abspath(data_dir)
+        skins_base = os.path.abspath(os.path.join(asset_dir, "skins"))
         for info in infos:
             if info.is_dir():
                 continue
             name = info.filename
             if not _is_safe_arcname(name):
                 raise ValueError(f"备份包包含不安全路径：{name}")
+            if name.startswith("data/"):
+                rel = name[len("data/"):]
+                if rel:
+                    target = os.path.abspath(os.path.join(base_data, *rel.split("/")))
+                    if not (target == base_data or target.startswith(base_data + os.sep)):
+                        raise ValueError(f"路径越界：{name}")
+            elif name.startswith("assets/skins/"):
+                rel = name[len("assets/skins/"):]
+                if rel:
+                    target = os.path.abspath(os.path.join(skins_base, *rel.split("/")))
+                    if not (target == skins_base or target.startswith(skins_base + os.sep)):
+                        raise ValueError(f"路径越界：{name}")
+
+        for info in infos:
+            if info.is_dir():
+                continue
+            name = info.filename
             if name == "manifest.json":
                 try:
                     manifest = json.loads(zf.read(info).decode("utf-8", "ignore"))
@@ -167,10 +192,7 @@ def import_backup(src_zip, data_dir=DATA_DIR, asset_dir=ASSET_DIR):
                 rel = name[len("data/"):]
                 if not rel:
                     continue
-                target = os.path.abspath(os.path.join(data_dir, *rel.split("/")))
-                base = os.path.abspath(data_dir)
-                if not (target == base or target.startswith(base + os.sep)):
-                    raise ValueError(f"路径越界：{name}")
+                target = os.path.abspath(os.path.join(base_data, *rel.split("/")))
                 os.makedirs(os.path.dirname(target), exist_ok=True)
                 with open(target, "wb") as out:
                     out.write(zf.read(info))
@@ -179,10 +201,7 @@ def import_backup(src_zip, data_dir=DATA_DIR, asset_dir=ASSET_DIR):
                 rel = name[len("assets/skins/"):]
                 if not rel:
                     continue
-                skins_base = os.path.abspath(os.path.join(asset_dir, "skins"))
                 target = os.path.abspath(os.path.join(skins_base, *rel.split("/")))
-                if not (target == skins_base or target.startswith(skins_base + os.sep)):
-                    raise ValueError(f"路径越界：{name}")
                 os.makedirs(os.path.dirname(target), exist_ok=True)
                 with open(target, "wb") as out:
                     out.write(zf.read(info))

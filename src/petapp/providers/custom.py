@@ -138,18 +138,32 @@ PRESETS = (
 )
 
 
+import functools as _functools
+
+_PATH_SPLIT_RE = re.compile(r"\.|\[(\d+)\]")
+
+
+@_functools.lru_cache(maxsize=512)
+def _split_json_path(raw_path):
+    parts = [p for p in _PATH_SPLIT_RE.split(raw_path) if p not in (None, "")]
+    out = []
+    for p in parts:
+        out.append((p, int(p) if p.isdigit() else None))
+    return tuple(out)
+
+
 def json_path(data, path):
     """按 "data.balance"、"data.items[0].left"、"data.items.0.left" 取值；取不到抛 ProviderError（附可用字段提示）。"""
     cur = data
-    parts = [p for p in re.split(r"\.|\[(\d+)\]", str(path or "").strip()) if p not in (None, "")]
+    raw = str(path or "").strip()
+    parts = _split_json_path(raw) if raw else ()
     if not parts:
         raise ProviderError("parse", "JSON 路径是空的")
-    for part in parts:
+    for part, idx in parts:
         if isinstance(cur, list):
-            try:
-                cur = cur[int(part)]
-            except (ValueError, IndexError):
+            if idx is None or idx >= len(cur):
                 raise ProviderError("parse", f"JSON 路径里的 [{part}] 越界（列表长度 {len(cur)}）")
+            cur = cur[idx]
         elif isinstance(cur, dict) and part in cur:
             cur = cur[part]
         else:
@@ -183,6 +197,8 @@ def diagnose_custom_error(exc):
 def to_number(value):
     if isinstance(value, bool):
         raise ProviderError("parse", "路径指到的不是数字")
+    if isinstance(value, (int, float)):
+        return float(value)
     try:
         return float(str(value).replace(",", "").strip().lstrip("$¥￥"))
     except (TypeError, ValueError):
@@ -190,6 +206,70 @@ def to_number(value):
 
 
 _PATH_TOKEN_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+|\[\d+\])*")
+
+
+@_functools.lru_cache(maxsize=256)
+def _compile_path_expr(raw):
+    """编译并校验安全四则算术 AST（缓存后重复求值零正则/零 ast.parse 开销）。"""
+    tokens = []
+
+    def _replace_path(match):
+        tok = match.group(0)
+        key = f"__v{len(tokens)}"
+        tokens.append((key, tok))
+        return key
+
+    rewritten = _PATH_TOKEN_RE.sub(_replace_path, raw)
+    try:
+        tree = ast.parse(rewritten, mode="eval")
+    except SyntaxError:
+        raise ProviderError("parse", f"路径或表达式格式不正确：{raw}")
+
+    valid_names = {k for k, _ in tokens}
+
+    def _validate(node):
+        if isinstance(node, ast.Expression):
+            return _validate(node.body)
+        if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)) and not isinstance(node.value, bool):
+            return ("const", float(node.value))
+        if isinstance(node, ast.Name) and node.id in valid_names:
+            return ("var", int(node.id[3:]))
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.UAdd, ast.USub)):
+            return ("uadd" if isinstance(node.op, ast.UAdd) else "usub", _validate(node.operand))
+        if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Sub, ast.Mult, ast.Div)):
+            op = (
+                "add" if isinstance(node.op, ast.Add) else
+                "sub" if isinstance(node.op, ast.Sub) else
+                "mul" if isinstance(node.op, ast.Mult) else "div"
+            )
+            return (op, _validate(node.left), _validate(node.right))
+        raise ProviderError("parse", f"表达式仅支持字段路径与 + - * / 运算：{raw}")
+
+    ir = _validate(tree)
+    return tuple(tok for _, tok in tokens), ir
+
+
+def _exec_ir(node, vals):
+    op = node[0]
+    if op == "const":
+        return node[1]
+    if op == "var":
+        return vals[node[1]]
+    if op == "uadd":
+        return _exec_ir(node[1], vals)
+    if op == "usub":
+        return -_exec_ir(node[1], vals)
+    left = _exec_ir(node[1], vals)
+    right = _exec_ir(node[2], vals)
+    if op == "add":
+        return left + right
+    if op == "sub":
+        return left - right
+    if op == "mul":
+        return left * right
+    if right == 0.0:
+        raise ProviderError("parse", "表达式除数为 0")
+    return left / right
 
 
 def eval_path_expr(data, expr):
@@ -204,46 +284,10 @@ def eval_path_expr(data, expr):
         except ProviderError:
             if "-" not in raw:
                 raise
-    # 2. 安全 AST 四则表达式求值：仅允许路径取值、数字常量、括号与 + - * /
-    values = {}
-
-    def _replace_path(match):
-        tok = match.group(0)
-        key = f"__v{len(values)}"
-        values[key] = to_number(json_path(data, tok))
-        return key
-
-    rewritten = _PATH_TOKEN_RE.sub(_replace_path, raw)
-    try:
-        tree = ast.parse(rewritten, mode="eval")
-    except SyntaxError:
-        raise ProviderError("parse", f"路径或表达式格式不正确：{raw}")
-
-    def _eval_node(node):
-        if isinstance(node, ast.Expression):
-            return _eval_node(node.body)
-        if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)) and not isinstance(node.value, bool):
-            return float(node.value)
-        if isinstance(node, ast.Name) and node.id in values:
-            return float(values[node.id])
-        if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.UAdd, ast.USub)):
-            v = _eval_node(node.operand)
-            return v if isinstance(node.op, ast.UAdd) else -v
-        if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Sub, ast.Mult, ast.Div)):
-            left = _eval_node(node.left)
-            right = _eval_node(node.right)
-            if isinstance(node.op, ast.Add):
-                return left + right
-            if isinstance(node.op, ast.Sub):
-                return left - right
-            if isinstance(node.op, ast.Mult):
-                return left * right
-            if right == 0.0:
-                raise ProviderError("parse", "表达式除数为 0")
-            return left / right
-        raise ProviderError("parse", f"表达式仅支持字段路径与 + - * / 运算：{raw}")
-
-    return float(_eval_node(tree))
+    # 2. 缓存编译后的安全 IR 树求值
+    paths, ir = _compile_path_expr(raw)
+    vals = [to_number(json_path(data, tok)) for tok in paths]
+    return float(_exec_ir(ir, vals))
 
 
 def parse_headers(text):

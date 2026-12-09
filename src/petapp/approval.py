@@ -126,26 +126,39 @@ QTextBrowser { border: 1px solid rgba(255, 255, 255, 175); border-radius: 10px; 
 """
 
 
-def theme_qss(theme=None):
-    import sys
-    from .common import accent_palette, get_theme, glass_card_alpha
-    t = theme or get_theme()
+import functools as _functools
+import sys as _sys
+
+
+from .common import (
+    accent_palette as _accent_palette,
+    get_accent_color as _get_accent_color,
+    get_glass_opacity as _get_glass_opacity,
+    get_theme as _get_theme,
+    glass_card_alpha as _glass_card_alpha,
+)
+
+_IS_WIN = _sys.platform.startswith("win")
+
+
+@_functools.lru_cache(maxsize=64)
+def _theme_qss_cached(t, accent_hex, glass_opacity, is_win):
     dark = t in ("dark", "glass_dark")
     glass = t in ("glass_dark", "glass_light")
-    ap = accent_palette(dark=dark)
+    ap = _accent_palette(dark=dark, color=accent_hex)
     sr, sg, sb = ap["solid"]
     tr, tg, tb = ap["text"]
     br, bg, bb = ap["border"]
     soft_r, soft_g, soft_b = ap["soft_bg"]
     if t == "glass_dark":
-        a = glass_card_alpha("glass_dark")
+        a = _glass_card_alpha("glass_dark")
         qss = QSS_GLASS_DARK.replace("rgba(16, 22, 36, 136)", f"rgba(16, 22, 36, {a})")
-        if sys.platform.startswith("win"):
+        if is_win:
             qss = qss.replace("border-radius: 16px;", "border-radius: 8px;", 1)
     elif t == "glass_light":
-        a = glass_card_alpha("glass_light")
+        a = _glass_card_alpha("glass_light")
         qss = QSS_GLASS_LIGHT.replace("rgba(244, 248, 255, 148)", f"rgba(244, 248, 255, {a})")
-        if sys.platform.startswith("win"):
+        if is_win:
             qss = qss.replace("border-radius: 16px;", "border-radius: 8px;", 1)
     else:
         qss = QSS_DARK if t == "dark" else QSS
@@ -162,6 +175,10 @@ def theme_qss(theme=None):
     if not glass:
         extra.append(f'#card {{ border-color: rgb({br}, {bg}, {bb}); }}')
     return qss + "\n" + "\n".join(extra) + "\n"
+
+
+def theme_qss(theme=None):
+    return _theme_qss_cached(theme or _get_theme(), _get_accent_color(), _get_glass_opacity(), _IS_WIN)
 
 
 DEST_TEXT = {"session": "这次会话里", "localSettings": "这个项目（只在本机）", "projectSettings": "这个项目",

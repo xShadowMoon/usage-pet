@@ -83,6 +83,8 @@ def _empty_day():
     return {
         "water_cups": 0,
         "water_ml": 0,
+        "water_xp_highwater": 0,
+        "water_goal_rewarded": 0,
         "stand_count": 0,
         "stand_sec": 0,
         "eye_count": 0,
@@ -171,6 +173,9 @@ class WellnessStore:
                         rec[k] = max(0, int(dv.get(k, 0) or 0))
                     except (TypeError, ValueError):
                         rec[k] = 0
+                rec["water_xp_highwater"] = max(rec["water_xp_highwater"], rec["water_cups"])
+                if rec["water_cups"] >= self.prefs["water_goal_cups"]:
+                    rec["water_goal_rewarded"] = 1
                 cleaned[dk] = rec
             self.days = cleaned
         saved_todos = raw.get("todos")
@@ -182,10 +187,12 @@ class WellnessStore:
                 txt = str(item.get("text") or "").strip()
                 if not txt:
                     continue
+                done = bool(item.get("done", False))
                 out.append({
                     "id": str(item.get("id") or uuid.uuid4().hex[:10]),
                     "text": txt[:120],
-                    "done": bool(item.get("done", False)),
+                    "done": done,
+                    "rewarded": bool(item.get("rewarded", done)),
                     "created_day": str(item.get("created_day") or day_key()),
                     "done_day": str(item.get("done_day") or ""),
                 })
@@ -415,20 +422,30 @@ class WellnessStore:
         rec = self.today_record(now)
         goal = self.prefs["water_goal_cups"]
         cup_ml = self.prefs["water_cup_ml"]
+        step = int(delta)
         before = rec["water_cups"]
-        after = max(0, before + int(delta))
+        after = max(0, before + step)
+        actual_delta = after - before
         rec["water_cups"] = after
-        rec["water_ml"] = after * cup_ml
+        if after == 0:
+            rec["water_ml"] = 0
+        else:
+            rec["water_ml"] = max(0, int(rec["water_ml"]) + actual_delta * cup_ml)
         goal_just_hit = False
         old_lv = new_lv = self._level_info(self.bond["xp"])[0][0]
-        if delta > 0:
+        if actual_delta > 0:
             # 刚喝完水，把下一次喝水提醒顺延一个完整间隔
             self._water_next_due = now + self.prefs["water_interval_min"] * 60
-            xp_gain = 4
-            if before < goal <= after:
+            hw = max(int(rec.get("water_xp_highwater", 0)), before)
+            new_cups = max(0, after - hw)
+            rec["water_xp_highwater"] = max(hw, after)
+            xp_gain = new_cups * 4
+            if not rec.get("water_goal_rewarded") and before < goal <= after:
                 goal_just_hit = True
+                rec["water_goal_rewarded"] = 1
                 xp_gain += 10
-            old_lv, new_lv = self.add_xp(xp_gain)
+            if xp_gain > 0:
+                old_lv, new_lv = self.add_xp(xp_gain)
         self.save()
         return {
             "cups": after,
@@ -635,6 +652,7 @@ class WellnessStore:
             "id": uuid.uuid4().hex[:10],
             "text": txt[:120],
             "done": False,
+            "rewarded": False,
             "created_day": day_key(now),
             "done_day": "",
         }
@@ -655,9 +673,14 @@ class WellnessStore:
                     item["done_day"] = dk
                     rec = self.today_record(now)
                     rec["todos_done"] += 1
-                    old_lv, new_lv = self.add_xp(5)
-                    gained = 5
+                    if not item.get("rewarded"):
+                        item["rewarded"] = True
+                        old_lv, new_lv = self.add_xp(5)
+                        gained = 5
                 else:
+                    prev_day = item.get("done_day") or ""
+                    if prev_day and prev_day in self.days:
+                        self.days[prev_day]["todos_done"] = max(0, int(self.days[prev_day].get("todos_done", 0)) - 1)
                     item["done_day"] = ""
                 self.save()
                 return {

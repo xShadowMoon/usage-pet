@@ -256,9 +256,19 @@ class StripPrefs:
             self.offset = [0, 0]
 
     def arrange(self, ids):
-        """按记住的顺序排，新出现的接在后面。"""
-        known = [i for i in self.order if i in ids]
-        return known + [i for i in ids if i not in known]
+        """按记住的顺序排，新出现的接在后面；自动去重保证与去重后的 ids 一一对应。"""
+        id_set = set(ids)
+        out = []
+        seen = set()
+        for i in self.order:
+            if i in id_set and i not in seen:
+                seen.add(i)
+                out.append(i)
+        for i in ids:
+            if i not in seen:
+                seen.add(i)
+                out.append(i)
+        return out
 
     def visible(self, ids):
         return [i for i in self.arrange(ids) if i not in self.hidden]
@@ -1907,18 +1917,20 @@ class QuotaStrip(QWidget):
 def strip_pos_for(screen_geo, width, offset, dock="top", height=COLLAPSED_H):
     """给定屏幕矩形 (左, 上, 宽, 高)、条宽/高、偏移与停靠位置，算窗口左上角。"""
     left, top, w, h = screen_geo
+    max_x = left + max(0, w - width)
+    max_y = top + max(0, h - height)
     if dock == "right":
-        x = left + w - width
+        x = max(left, left + w - width)
         y = top + (h - height) // 2 + offset[1]
-        y = max(top, min(y, top + h - height))
+        y = max(top, min(y, max_y))
         return QPoint(int(x), int(y))
     if dock == "left":
         x = left
         y = top + (h - height) // 2 + offset[1]
-        y = max(top, min(y, top + h - height))
+        y = max(top, min(y, max_y))
         return QPoint(int(x), int(y))
     x = left + w // 2 - width // 2 + offset[0]
     y = top + offset[1]
-    x = max(left, min(x, left + w - width))
-    y = max(top, min(y, top + h - COLLAPSED_H))
+    x = max(left, min(x, max_x))
+    y = max(top, min(y, max_y))
     return QPoint(int(x), int(y))

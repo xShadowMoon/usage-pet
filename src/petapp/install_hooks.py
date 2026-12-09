@@ -233,11 +233,21 @@ def _load_settings_safe(path):
         raise ValueError(f"无法解析 {path}：{err}") from err
 
 
+_HOOKS_STATUS_CACHE = {}
+
+
 def hooks_status(project=False, path=None):
-    """检查 Claude Code settings.json 中是否已安装本桌宠 hooks。"""
+    """检查 Claude Code settings.json 中是否已安装本桌宠 hooks（按文件 mtime+size 零延迟缓存）。"""
     target = path or settings_path(project)
-    if not os.path.exists(target):
+    try:
+        st = os.stat(target)
+    except OSError:
         return {"installed": False, "count": 0, "path": target, "path_matches": False, "error": ""}
+    notify = script("claude-pet-notify")
+    ckey = (target, st.st_mtime_ns, st.st_size, notify)
+    cached = _HOOKS_STATUS_CACHE.get(target)
+    if cached is not None and cached[0] == ckey:
+        return dict(cached[1])
     try:
         data = _load_settings_safe(target)
     except ValueError as err:
@@ -249,16 +259,17 @@ def hooks_status(project=False, path=None):
             for h in group.get("hooks", []):
                 if is_our_entry(h):
                     count += 1
-    notify = script("claude-pet-notify")
     text = json.dumps(hooks, ensure_ascii=False)
     matches = bool(count) and (notify in text or notify.replace("\\", "\\\\") in text)
-    return {
+    res = {
         "installed": count > 0,
         "count": count,
         "path": target,
         "path_matches": matches,
         "error": "",
     }
+    _HOOKS_STATUS_CACHE[target] = (ckey, res)
+    return dict(res)
 
 
 def is_hooks_installed(project=False, path=None):

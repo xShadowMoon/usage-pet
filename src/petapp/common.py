@@ -2,13 +2,14 @@
 """提供共享路径、时间金额格式和主题配色。"""
 
 import datetime
+import functools
 import json
 import os
 import sys
 import time
 
 APP_NAME = "Usage Pet"
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.1.0.1"
 GITHUB_REPO = "xShadowMoon/usage-pet"
 
 if getattr(sys, "frozen", False):
@@ -387,9 +388,9 @@ def accent_rgb(color=None):
     return hex_to_rgb(color or _ACCENT_COLOR, ROSE)
 
 
-def accent_palette(dark=False, color=None):
-    """按当前强调色和明暗模式生成一套和谐的按钮/选中态/边框/图表配色。"""
-    base = accent_rgb(color)
+@functools.lru_cache(maxsize=256)
+def _accent_palette_cached(dark, norm_hex):
+    base = (int(norm_hex[1:3], 16), int(norm_hex[3:5], 16), int(norm_hex[5:7], 16))
     luma = 0.299 * base[0] + 0.587 * base[1] + 0.114 * base[2]
     if dark:
         solid = _mix_rgb(base, (255, 255, 255), 0.10) if luma < 105 else base
@@ -410,7 +411,7 @@ def accent_palette(dark=False, color=None):
     solid_luma = 0.299 * solid[0] + 0.587 * solid[1] + 0.114 * solid[2]
     ink_on_solid = (30, 24, 34) if solid_luma > 192 else (255, 255, 255)
     return {
-        "hex": normalize_hex_color(color or _ACCENT_COLOR, ACCENT_DEFAULT),
+        "hex": norm_hex,
         "base": base,
         "solid": solid,
         "hover": hover,
@@ -423,6 +424,12 @@ def accent_palette(dark=False, color=None):
         "heat_low": heat_low,
         "heat_high": text if dark else solid,
     }
+
+
+def accent_palette(dark=False, color=None):
+    """按当前强调色和明暗模式生成一套和谐的按钮/选中态/边框/图表配色（按参数缓存）。"""
+    norm = _ACCENT_COLOR if color is None else normalize_hex_color(color, ACCENT_DEFAULT)
+    return _accent_palette_cached(bool(dark), norm)
 
 
 def get_theme():
@@ -459,11 +466,13 @@ def glass_card_alpha(theme=None):
 
 
 def is_dark_theme(name=None):
-    return bool(palette(name).get("dark", False))
+    key = name or _THEME
+    return bool(THEMES.get(key, THEMES["light"]).get("dark", False))
 
 
 def is_glass_theme(name=None):
-    return bool(palette(name).get("glass", False))
+    key = name or _THEME
+    return bool(THEMES.get(key, THEMES["light"]).get("glass", False))
 
 
 def next_theme(name=None):
@@ -475,11 +484,11 @@ def next_theme(name=None):
     return THEME_ORDER[(idx + 1) % len(THEME_ORDER)]
 
 
-def palette(name=None):
-    key = name or _THEME
+@functools.lru_cache(maxsize=256)
+def _palette_cached(key, accent_hex, glass_opacity):
     base = THEMES.get(key, THEMES["light"])
     out = dict(base)
-    ap = accent_palette(dark=bool(base.get("dark", False)))
+    ap = _accent_palette_cached(bool(base.get("dark", False)), accent_hex)
     out["accent"] = ap["chart_hl"]
     out["accent_solid"] = ap["solid"]
     out["chart_bar"] = ap["chart_bar"]
@@ -491,8 +500,25 @@ def palette(name=None):
         out["sep"] = (ap["border"][0], ap["border"][1], ap["border"][2], 135)
         out["shadow"] = (ap["solid"][0], ap["solid"][1], ap["solid"][2], 9 if base.get("dark") else 4)
     if base.get("glass"):
-        out["card_alpha"] = glass_card_alpha(key)
+        pct = glass_opacity + (2 if key == "glass_light" and glass_opacity >= 20 else 0)
+        out["card_alpha"] = max(10, min(242, int(round(255.0 * pct / 100.0))))
     return out
+
+
+_LAST_PAL_KEY = None
+_LAST_PAL_VAL = None
+
+
+def palette(name=None):
+    global _LAST_PAL_KEY, _LAST_PAL_VAL
+    key = name or _THEME
+    k = (key, _ACCENT_COLOR, _GLASS_OPACITY)
+    if k == _LAST_PAL_KEY:
+        return _LAST_PAL_VAL
+    val = _palette_cached(key, _ACCENT_COLOR, _GLASS_OPACITY)
+    _LAST_PAL_KEY = k
+    _LAST_PAL_VAL = val
+    return val
 
 
 def provider_rgb(kind):

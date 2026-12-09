@@ -3,7 +3,7 @@
 ; so data\, custom skins, and in-app self-updates work identically to the portable ZIP.
 
 #ifndef AppVersion
-  #define AppVersion "1.1.0"
+  #define AppVersion "1.1.0.1"
 #endif
 
 #ifndef OutputBase
@@ -37,6 +37,10 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut / 创建桌面快捷方式"; GroupDescription: "Shortcuts:"
+
+[InstallDelete]
+Type: files; Name: "{app}\claude-pet.exe"
+Type: files; Name: "{app}\claude-pet-cli.exe"
 
 [Files]
 Source: "..\dist\usage-pet\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs

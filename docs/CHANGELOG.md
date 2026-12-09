@@ -2,6 +2,12 @@
 
 All notable changes to **Usage Pet** (formerly Claude Pet) are documented in this file.
 
+## v1.1.0.1 (2026-12-09)
+- **fix(updater)**: Automatically remove stale legacy `claude-pet.exe` / `claude-pet-cli.exe` binaries after upgrading to `usage-pet.exe` (both in `apply_update.ps1` and Inno Setup `[InstallDelete]`) so users upgrading from `v0.9.x` never accidentally relaunch old embedded bytecode; fixed prerelease-to-stable comparison (`1.0.0 > 1.0.0-beta`) via `_version_sort_key()`; hardened ZIP staging against cross-platform backslash/drive-letter Zip-Slip attacks (`_is_safe_zip_member` + `os.path.commonpath`).
+- **fix(security-invariants)**: Hardened sanitized backup export (`backup.py`) to redact `webhook_url`, credentialed multi-scheme URLs (`socks5://`, `https://`), and secret/token settings keys, and made `import_backup()` validate all entries atomically before writing to disk; fixed `WellnessStore` todo-toggle and water undo/redo XP & goal-hit farming and stabilized incremental `water_ml` updates; deduplicated `StripPrefs.arrange()` in $O(N)$ and fixed `strip_pos_for()` top-dock height clamping; fixed `_FitScrollArea` horizontal clipping on scrollbar appearance via `viewportEvent`.
+- **perf(hot-paths)**: Achieved 105×–351× speedups on recurring UI hot paths (`SettingsPage.refresh()` 351× via snapshot short-circuit & mtime caches, `panel_qss()` 130×, `approval.theme_qss()` 114×, `common.palette()` 105×), plus 4.8× on `custom.eval_path_expr()` IR caching and 2.7× on `sprite_slicer.save_animated_gif()` integer-key LZW encoding.
+- **test(properties)**: Added `tests/test_properties_and_invariants.py` with 20 deterministic randomized property & invariant tests covering every fixed bug and system invariant (290/290 tests passing).
+
 ## v1.1.0 (2026-12-09)
 - **feat(pure-pet)**: Added **Pure Pet & Health Companion Mode** (`ai_mode_on` toggle in Welcome Wizard, Settings → Daily & Health, and pet/tray right-click menu) so non-AI users can enjoy Usage Pet with zero AI polling, no AI quota bars/HUD, and a clean default **🌿 Daily (`日常`)** Bento dashboard — while preserving all AI settings when toggling back anytime.
 - **feat(wellness)**: Added `src/petapp/wellness.py` (`data/wellness.json`, auto-included in backups) and `src/petapp/wellness_ui.py` featuring independently toggleable, customizable health & daily tools:

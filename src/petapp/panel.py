@@ -496,8 +496,11 @@ def _accent_override_qss(theme):
     return "\n" + "\n".join(lines) + "\n"
 
 
-def panel_qss(theme=None):
-    t = theme or get_theme()
+import functools as _functools
+
+
+@_functools.lru_cache(maxsize=64)
+def _panel_qss_cached(t, accent_hex, glass_opacity, is_win):
     if t == "glass_dark":
         ca = glass_card_alpha("glass_dark")
         box_a = max(6, min(46, int(round(ca * 0.16))))
@@ -508,7 +511,7 @@ def panel_qss(theme=None):
             .replace("QFrame#box { background: rgba(255, 255, 255, 18);", f"QFrame#box {{ background: rgba(255, 255, 255, {box_a});")
             .replace("QFrame#row { background: rgba(255, 255, 255, 16);", f"QFrame#row {{ background: rgba(255, 255, 255, {row_a});")
         )
-        if sys.platform.startswith("win"):
+        if is_win:
             qss = qss.replace("border-radius: 18px;", "border-radius: 8px;", 1)
         return qss + (
             '\nQPushButton#providerTab[kind="copilot"]:checked { background: rgba(146, 126, 250, 58); border-color: rgba(176, 160, 255, 165); color: rgb(236, 232, 255); }\n'
@@ -523,7 +526,7 @@ def panel_qss(theme=None):
             .replace("QFrame#box { background: rgba(255, 255, 255, 106);", f"QFrame#box {{ background: rgba(255, 255, 255, {box_a});")
             .replace("QFrame#row { background: rgba(255, 255, 255, 96);", f"QFrame#row {{ background: rgba(255, 255, 255, {row_a});")
         )
-        if sys.platform.startswith("win"):
+        if is_win:
             qss = qss.replace("border-radius: 18px;", "border-radius: 8px;", 1)
         return qss + (
             '\nQPushButton#providerTab[kind="copilot"]:checked { background: rgba(146, 126, 250, 36); border-color: rgba(132, 112, 240, 145); color: rgb(88, 66, 206); }\n'
@@ -534,6 +537,11 @@ def panel_qss(theme=None):
         '\nQPushButton#providerTab[kind="copilot"]:checked { background: rgb(242, 238, 255); border-color: rgb(156, 138, 244); color: rgb(92, 70, 202); }\n'
     )
     return (QSS_DARK if t == "dark" else QSS) + extra + _accent_override_qss(t)
+
+
+def panel_qss(theme=None):
+    t = theme or get_theme()
+    return _panel_qss_cached(t, get_accent_color(), get_glass_opacity(), sys.platform.startswith("win"))
 
 
 # ---------------------------------------------------------------------------
@@ -3935,23 +3943,35 @@ class ProvidersPage(QWidget):
 
 
 class _FitScrollArea(QScrollArea):
-    """始终把内容区宽度锁定在视口内，防止切换 QSS 主题后 Qt 6 把子控件撑宽截断右边界。"""
+    """始终把内容区宽度锁定在视口内，防止切换 QSS 主题或滚动条出现后子控件被右边界截断。"""
 
     def sync_width(self):
+        if getattr(self, "_syncing_width", False):
+            return
         w = self.widget()
         vw = self.viewport().width()
         if w is None or vw <= 0:
             return
-        w.setMaximumWidth(vw)
-        lay = w.layout()
-        if lay is not None:
-            lay.invalidate()
-            lay.activate()
-        w.resize(vw, max(w.sizeHint().height(), self.viewport().height()))
+        self._syncing_width = True
+        try:
+            w.setMaximumWidth(vw)
+            lay = w.layout()
+            if lay is not None:
+                lay.invalidate()
+                lay.activate()
+            w.resize(vw, max(w.sizeHint().height(), self.viewport().height()))
+        finally:
+            self._syncing_width = False
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self.sync_width()
+
+    def viewportEvent(self, event):
+        res = super().viewportEvent(event)
+        if event.type() == QEvent.Resize:
+            self.sync_width()
+        return res
 
 
 class _OverviewCard(QFrame):
@@ -5302,6 +5322,7 @@ class SettingsPage(QWidget):
         fn = getattr(self.pet, name, None)
         if callable(fn):
             fn(*args, **kwargs)
+        self._last_refresh_snap = None
         self.refresh()
 
     def _on_claude_conn(self):
@@ -5355,6 +5376,10 @@ class SettingsPage(QWidget):
     def _refresh_accent_swatches(self):
         cur = normalize_hex_color(get_accent_color(), ACCENT_DEFAULT)
         dark = is_dark_theme(get_theme())
+        sig = (cur, dark)
+        if getattr(self, "_accent_swatch_sig", None) == sig:
+            return
+        self._accent_swatch_sig = sig
         ring_col = "rgb(255, 255, 255)" if dark else "rgb(48, 36, 44)"
         preset_hexes = set()
         for hex_col, btn in getattr(self, "_accent_swatch_btns", {}).items():
@@ -5543,9 +5568,26 @@ class SettingsPage(QWidget):
             cb.setCurrentIndex(idx)
             cb.blockSignals(False)
 
+    @staticmethod
+    def _set_text(widget, text):
+        if widget.text() != text:
+            widget.setText(text)
+
+    @staticmethod
+    def _set_checked(btn, want):
+        w = bool(want)
+        if btn.isChecked() != w:
+            btn.setChecked(w)
+
+    @staticmethod
+    def _set_enabled(w, want):
+        b = bool(want)
+        if w.isEnabled() != b:
+            w.setEnabled(b)
+
     def set_update_status(self, text, busy=False):
-        self.update_status.setText(text)
-        self.update_btn.setEnabled(not busy)
+        self._set_text(self.update_status, text)
+        self._set_enabled(self.update_btn, not busy)
 
     def _refresh_claude_status(self):
         from . import install_hooks
@@ -5554,51 +5596,108 @@ class SettingsPage(QWidget):
         except Exception:
             st = {"installed": False, "path_matches": False}
         connected = bool(st.get("installed"))
+        path_ok = bool(st.get("path_matches", True))
+        sig = (connected, path_ok)
+        if getattr(self, "_claude_status_sig", None) == sig:
+            return
+        self._claude_status_sig = sig
         self._claude_connected = connected
-        if connected and st.get("path_matches", True):
-            self.claude_conn_label.setText("🟢 Claude Code 已连接")
+        if connected and path_ok:
+            self._set_text(self.claude_conn_label, "🟢 Claude Code 已连接")
             set_role(self.claude_conn_label, "good")
-            self.claude_conn_btn.setText("断开")
+            self._set_text(self.claude_conn_btn, "断开")
         elif connected:
-            self.claude_conn_label.setText("🟡 已连接（路径变动，建议重连）")
+            self._set_text(self.claude_conn_label, "🟡 已连接（路径变动，建议重连）")
             set_role(self.claude_conn_label, "warn")
-            self.claude_conn_btn.setText("重新连接")
+            self._set_text(self.claude_conn_btn, "重新连接")
             self._claude_connected = False
         else:
-            self.claude_conn_label.setText("⚪ Claude Code 未连接")
+            self._set_text(self.claude_conn_label, "⚪ Claude Code 未连接")
             set_role(self.claude_conn_label, "sub")
-            self.claude_conn_btn.setText("⚡ 一键连接")
+            self._set_text(self.claude_conn_btn, "⚡ 一键连接")
 
     def refresh(self):
         pet = self.pet
         t = get_theme()
-        self.theme_light.setChecked(t == "light")
-        self.theme_dark.setChecked(t == "dark")
-        self.theme_glass_dark.setChecked(t == "glass_dark")
-        self.theme_glass_light.setChecked(t == "glass_light")
-        self._refresh_accent_swatches()
+        acc = get_accent_color()
         op = get_glass_opacity()
+        anim = getattr(pet, "anim", None)
+        strip = getattr(pet, "strip", None)
+        w = getattr(pet, "wellness", None)
+        sp = strip.prefs if strip is not None else None
+        wp = w.prefs if w is not None else None
+        avail = getattr(pet, "_available_update", None)
+        upd_busy = bool(getattr(pet, "_updater", None) and pet._updater.is_busy())
+        focus_on = bool(getattr(pet, "focus_on", False))
+        left_fn = getattr(pet, "focus_left_text", None)
+        focus_left = left_fn() if (focus_on and callable(left_fn)) else ""
+        sync_running = bool(getattr(pet, "sync", None) and pet.sync.running)
+
+        snap = (
+            t, acc, op, self._wide, self._current_section,
+            getattr(pet, "scale", 0.7), bool(getattr(pet, "pixel_sharp", True)),
+            anim.active_skin_id() if (anim and hasattr(anim, "active_skin_id")) else "default",
+            getattr(pet, "state", "idle"), getattr(pet, "base_state", "idle"),
+            bool(getattr(pet, "on_top", True)), bool(getattr(pet, "bubble_on", True)),
+            bool(getattr(pet, "hud_on", True)), bool(getattr(pet, "use_walk_art", True)),
+            bool(getattr(pet, "privacy", False)), bool(getattr(pet, "ai_mode_on", True)),
+            bool(getattr(pet, "wander_on", True)), bool(getattr(pet, "follow_on", False)),
+            bool(getattr(pet, "physics_on", True)), bool(getattr(pet, "click_through_on", False)),
+            bool(getattr(pet, "quota_alerts_on", True)), bool(getattr(pet, "ambient_on", True)),
+            bool(getattr(pet, "sit_reminder_on", True)), bool(getattr(pet, "sound_on", False)),
+            bool(getattr(pet, "toast_on", False)), bool(getattr(pet, "webhook_on", False)),
+            getattr(pet, "webhook_url", ""), bool(getattr(pet, "dnd", False)),
+            bool(getattr(pet, "quiet_hours_on", False)),
+            getattr(pet, "quiet_start_hour", 23), getattr(pet, "quiet_end_hour", 8),
+            getattr(pet, "dialogue_pack", "default"),
+            getattr(pet, "sound_done_path", ""), getattr(pet, "sound_waiting_path", ""),
+            getattr(pet, "boss_key", ""), getattr(pet, "dnd_key", ""),
+            getattr(pet, "pet_hide_key", ""), getattr(pet, "theme_key", ""),
+            getattr(pet, "click_through_key", ""),
+            focus_on, getattr(pet, "focus_minutes", 25), focus_left,
+            bool(getattr(pet, "codex_on", True)), bool(getattr(pet, "approvals_on", True)),
+            bool(getattr(pet, "fetch_quota_on", True)), bool(getattr(pet, "cli_fallback_on", True)),
+            sync_running, getattr(pet, "approval_wait", 120), getattr(pet, "idle_cleanup_min", 30),
+            bool(avail and avail.get("has_update")), (avail.get("tag") if avail else None),
+            getattr(pet, "_update_status_text", ""), upd_busy,
+            (sp.enabled, sp.auto_hide, sp.countdown, getattr(sp, "show_names", False),
+             getattr(sp, "show_today", True), getattr(sp, "show_sessions", True),
+             getattr(sp, "style", "ring"), getattr(sp, "dock", "top"), getattr(sp, "size", "sm"),
+             tuple(sp.order), len(sp.hidden)) if sp is not None else None,
+            tuple(wp.items()) if wp is not None else None,
+        )
+        if getattr(self, "_last_refresh_snap", None) == snap:
+            if self._current_section == "ai":
+                self._refresh_claude_status()
+            return
+        self._last_refresh_snap = snap
+
+        self._set_checked(self.theme_light, t == "light")
+        self._set_checked(self.theme_dark, t == "dark")
+        self._set_checked(self.theme_glass_dark, t == "glass_dark")
+        self._set_checked(self.theme_glass_light, t == "glass_light")
+        self._refresh_accent_swatches()
         if self.glass_opacity_slider.value() != op:
             self.glass_opacity_slider.blockSignals(True)
             self.glass_opacity_slider.setValue(op)
             self.glass_opacity_slider.blockSignals(False)
-        self.glass_opacity_lab.setText(f"{op}%" if is_glass_theme(t) else f"{op}%·玻璃")
-        self.mode_compact_btn.setChecked(not self._wide)
-        self.mode_wide_btn.setChecked(self._wide)
+        self._set_text(self.glass_opacity_lab, f"{op}%" if is_glass_theme(t) else f"{op}%·玻璃")
+        self._set_checked(self.mode_compact_btn, not self._wide)
+        self._set_checked(self.mode_wide_btn, self._wide)
 
         scale = float(getattr(pet, "scale", 0.7))
         best_s = min((0.35, 0.5, 0.7, 0.9, 1.15), key=lambda s: abs(s - scale))
         self._sync_combo(self.scale_cb, best_s)
-        self._sync_chk(self.chk_sharp, getattr(pet, "pixel_sharp", True))
+        sharp = bool(getattr(pet, "pixel_sharp", True))
+        self._sync_chk(self.chk_sharp, sharp)
 
-        anim = getattr(pet, "anim", None)
         skins = anim.available_skins() if (anim and hasattr(anim, "available_skins")) else [
             {"id": "default", "label": "Hanaki", "count": 9}
         ]
         cur_skin = anim.active_skin_id() if (anim and hasattr(anim, "active_skin_id")) else "default"
         sig = [(s["id"], f"{s['label']}（{s['count']}）") for s in skins]
-        existing = [(self.skin_cb.itemData(i), self.skin_cb.itemText(i)) for i in range(self.skin_cb.count())]
-        if sig != existing:
+        if getattr(self, "_skin_cb_sig", None) != sig:
+            self._skin_cb_sig = sig
             self.skin_cb.blockSignals(True)
             self.skin_cb.clear()
             for sid, label in sig:
@@ -5606,16 +5705,23 @@ class SettingsPage(QWidget):
             self.skin_cb.blockSignals(False)
         self._sync_combo(self.skin_cb, cur_skin)
         self._refresh_skin_cards(skins, cur_skin)
-        self.del_skin_btn.setEnabled(str(cur_skin).startswith("skins/"))
-        self.rename_skin_btn.setText("改名" if str(cur_skin).startswith("skins/") else "另存")
+        is_custom_skin = str(cur_skin).startswith("skins/")
+        self._set_enabled(self.del_skin_btn, is_custom_skin)
+        self._set_text(self.rename_skin_btn, "改名" if is_custom_skin else "另存")
         self._refresh_skin_slots(anim, cur_skin)
         if getattr(self, "skin_preview", None) is not None and anim is not None and hasattr(anim, "resolve_path"):
             p0 = anim.resolve_path("06_idle.gif")
             if p0:
-                pm = QPixmap(p0)
-                if not pm.isNull():
-                    mode = Qt.FastTransformation if getattr(pet, "pixel_sharp", True) else Qt.SmoothTransformation
-                    self.skin_preview.setPixmap(pm.scaled(42, 42, Qt.KeepAspectRatio, mode))
+                try:
+                    pm_key = (p0, os.path.getmtime(p0), sharp)
+                except OSError:
+                    pm_key = (p0, 0, sharp)
+                if getattr(self, "_skin_preview_sig", None) != pm_key:
+                    self._skin_preview_sig = pm_key
+                    pm = QPixmap(p0)
+                    if not pm.isNull():
+                        mode = Qt.FastTransformation if sharp else Qt.SmoothTransformation
+                        self.skin_preview.setPixmap(pm.scaled(42, 42, Qt.KeepAspectRatio, mode))
 
         # 实时动作状态标签
         from .states import STATES as _STATES
@@ -5623,7 +5729,7 @@ class SettingsPage(QWidget):
         base_st = str(getattr(pet, "base_state", "idle") or "idle")
         cur_lb = _STATES.get(cur_st, {}).get("label", cur_st)
         base_lb = _STATES.get(base_st, {}).get("label", base_st)
-        self.live_state_chip.setText(f"{cur_lb}" if cur_st == base_st else f"{cur_lb}（常驻：{base_lb}）")
+        self._set_text(self.live_state_chip, f"{cur_lb}" if cur_st == base_st else f"{cur_lb}（常驻：{base_lb}）")
 
         self._refresh_claude_status()
 
@@ -5643,35 +5749,37 @@ class SettingsPage(QWidget):
             self._sync_chk(self.chk_strip_sess, getattr(strip.prefs, "show_sessions", True))
             st_style = getattr(strip.prefs, "style", "ring")
             st_dock = getattr(strip.prefs, "dock", "top")
-            self.strip_ring_btn.setEnabled(True)
-            self.strip_classic_btn.setEnabled(True)
-            self.strip_ring_btn.setChecked(st_style == "ring")
-            self.strip_classic_btn.setChecked(st_style == "classic")
+            self._set_enabled(self.strip_ring_btn, True)
+            self._set_enabled(self.strip_classic_btn, True)
+            self._set_checked(self.strip_ring_btn, st_style == "ring")
+            self._set_checked(self.strip_classic_btn, st_style == "classic")
             is_ring = st_style == "ring"
-            self.strip_dock_top.setEnabled(is_ring)
-            self.strip_dock_right.setEnabled(is_ring)
-            self.strip_dock_left.setEnabled(is_ring)
-            self.strip_dock_top.setChecked(st_dock == "top")
-            self.strip_dock_right.setChecked(st_dock == "right")
-            self.strip_dock_left.setChecked(st_dock == "left")
+            self._set_enabled(self.strip_dock_top, is_ring)
+            self._set_enabled(self.strip_dock_right, is_ring)
+            self._set_enabled(self.strip_dock_left, is_ring)
+            self._set_checked(self.strip_dock_top, st_dock == "top")
+            self._set_checked(self.strip_dock_right, st_dock == "right")
+            self._set_checked(self.strip_dock_left, st_dock == "left")
             st_size = getattr(strip.prefs, "size", "sm")
             is_top_or_classic = (not is_ring) or (st_dock == "top")
-            self.strip_size_sm.setEnabled(is_top_or_classic)
-            self.strip_size_md.setEnabled(is_top_or_classic)
-            self.strip_size_lg.setEnabled(is_top_or_classic)
-            self.strip_size_sm.setChecked(st_size == "sm")
-            self.strip_size_md.setChecked(st_size == "md")
-            self.strip_size_lg.setChecked(st_size == "lg")
+            self._set_enabled(self.strip_size_sm, is_top_or_classic)
+            self._set_enabled(self.strip_size_md, is_top_or_classic)
+            self._set_enabled(self.strip_size_lg, is_top_or_classic)
+            self._set_checked(self.strip_size_sm, st_size == "sm")
+            self._set_checked(self.strip_size_md, st_size == "md")
+            self._set_checked(self.strip_size_lg, st_size == "lg")
         self._refresh_strip_order(strip)
 
         ai_on = bool(getattr(pet, "ai_mode_on", True))
-        self.ai_mode_full_btn.setChecked(ai_on)
-        self.ai_mode_pure_btn.setChecked(not ai_on)
-        for k in ("strip", "ai"):
-            if k in self._pill_btns:
-                self._pill_btns[k].setVisible(ai_on)
-            if k in self._side_btns:
-                self._side_btns[k].setVisible(ai_on)
+        self._set_checked(self.ai_mode_full_btn, ai_on)
+        self._set_checked(self.ai_mode_pure_btn, not ai_on)
+        if getattr(self, "_ai_nav_vis", None) != ai_on:
+            self._ai_nav_vis = ai_on
+            for k in ("strip", "ai"):
+                if k in self._pill_btns:
+                    self._pill_btns[k].setVisible(ai_on)
+                if k in self._side_btns:
+                    self._side_btns[k].setVisible(ai_on)
         if not ai_on and self._current_section in ("strip", "ai"):
             self.select_section("wellness")
 
@@ -5719,11 +5827,10 @@ class SettingsPage(QWidget):
         self._sync_combo(self.quiet_start_cb, int(getattr(pet, "quiet_start_hour", 23)) % 24)
         self._sync_combo(self.quiet_end_cb, int(getattr(pet, "quiet_end_hour", 8)) % 24)
         self._sync_combo(self.dialogue_cb, str(getattr(pet, "dialogue_pack", "default") or "default"))
-        import os as _os
         sd = str(getattr(pet, "sound_done_path", "") or "")
         sw = str(getattr(pet, "sound_waiting_path", "") or "")
-        self.sound_done_lab.setText(clip(_os.path.basename(sd), 16) if sd else "系统默认")
-        self.sound_wait_lab.setText(clip(_os.path.basename(sw), 16) if sw else "系统默认")
+        self._set_text(self.sound_done_lab, clip(os.path.basename(sd), 16) if sd else "系统默认")
+        self._set_text(self.sound_wait_lab, clip(os.path.basename(sw), 16) if sw else "系统默认")
 
         # 快捷键状态同步
         self._sync_combo(self.boss_key_cb, str(getattr(pet, "boss_key", "") or ""))
@@ -5743,15 +5850,15 @@ class SettingsPage(QWidget):
                     notes.append(f"🟢 {label} {info['spec']} 已生效")
                 elif info.get("error"):
                     notes.append(f"⚠ {label} {info['spec']}：{info['error']}")
-            if notes:
-                self.hotkey_status_label.setText(" · ".join(notes))
-            else:
-                self.hotkey_status_label.setText("快捷键当前已关闭；下拉选择组合键即可立即生效")
+            self._set_text(
+                self.hotkey_status_label,
+                " · ".join(notes) if notes else "快捷键当前已关闭；下拉选择组合键即可立即生效",
+            )
 
         focus_on = bool(getattr(pet, "focus_on", False))
         self._sync_combo(self.focus_cb, int(getattr(pet, "focus_minutes", 25)) if focus_on else 0)
         left_fn = getattr(pet, "focus_left_text", None)
-        self.focus_status.setText(left_fn().strip("（）") if (focus_on and callable(left_fn)) else "")
+        self._set_text(self.focus_status, left_fn().strip("（）") if (focus_on and callable(left_fn)) else "")
 
         self._sync_chk(self.chk_codex, getattr(pet, "codex_on", True))
         self._sync_chk(self.chk_approvals, getattr(pet, "approvals_on", True))
@@ -5761,8 +5868,8 @@ class SettingsPage(QWidget):
         self._sync_chk(self.chk_cli_fb, getattr(pet, "cli_fallback_on", True))
         sync_running = bool(getattr(pet, "sync", None) and pet.sync.running)
         self._sync_chk(self.chk_sync, sync_running)
-        self.sync_info_btn.setEnabled(sync_running)
-        self.sync_rot_btn.setEnabled(sync_running)
+        self._set_enabled(self.sync_info_btn, sync_running)
+        self._set_enabled(self.sync_rot_btn, sync_running)
         self._sync_combo(self.wait_cb, int(getattr(pet, "approval_wait", 120)))
         self._sync_combo(self.clean_cb, int(getattr(pet, "idle_cleanup_min", 30)))
 
@@ -5772,13 +5879,13 @@ class SettingsPage(QWidget):
         avail = getattr(pet, "_available_update", None)
         if avail and avail.get("has_update"):
             tag = avail.get("tag") or f"v{avail.get('latest', '')}"
-            self.update_btn.setText(f"⬆ 更新 {tag}")
+            self._set_text(self.update_btn, f"⬆ 更新 {tag}")
             if self.update_btn.objectName() != "primary":
                 self.update_btn.setObjectName("primary")
                 self.update_btn.style().unpolish(self.update_btn)
                 self.update_btn.style().polish(self.update_btn)
         else:
-            self.update_btn.setText("⬆ 检查更新")
+            self._set_text(self.update_btn, "⬆ 检查更新")
             if self.update_btn.objectName() != "smallBtn":
                 self.update_btn.setObjectName("smallBtn")
                 self.update_btn.style().unpolish(self.update_btn)

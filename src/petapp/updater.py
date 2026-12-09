@@ -23,7 +23,7 @@ from PySide6.QtCore import QObject, Signal
 
 from .common import APP_DIR, APP_VERSION, DATA_DIR, GITHUB_REPO, make_url_opener
 
-_VER_RE = re.compile(r"(\d+)\.(\d+)(?:\.(\d+))?(?:\.(\d+))?")
+_VER_RE = re.compile(r"(\d+)\.(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:-([0-9A-Za-z._-]+))?")
 _UA = f"usage-pet/{APP_VERSION}"
 
 
@@ -37,8 +37,18 @@ def parse_version(text):
     return (a, b, c, d) if d > 0 else (a, b, c)
 
 
+def _version_sort_key(text):
+    """严格全序版本键：4 段数字 + 稳定版优先于同号预发布版（如 1.0.0 > 1.0.0-beta）。"""
+    m = _VER_RE.search(str(text or ""))
+    if not m:
+        return ((0, 0, 0, 0), 1, "")
+    nums = (int(m.group(1)), int(m.group(2)), int(m.group(3) or 0), int(m.group(4) or 0))
+    pre = (m.group(5) or "").strip().lower()
+    return (nums, 0 if pre else 1, pre)
+
+
 def is_newer(remote_tag, current=APP_VERSION):
-    return parse_version(remote_tag) > parse_version(current)
+    return _version_sort_key(remote_tag) > _version_sort_key(current)
 
 
 def _pick_win_assets(assets):
@@ -95,7 +105,7 @@ def check_latest_release(repo=GITHUB_REPO, current=APP_VERSION, include_prerelea
             "sha256_url": "",
         }
 
-    best = max(candidates, key=lambda r: parse_version(r.get("tag_name")))
+    best = max(candidates, key=lambda r: _version_sort_key(r.get("tag_name")))
     tag = str(best.get("tag_name") or "").strip()
     zip_name, zip_url, sha_url = _pick_win_assets(best.get("assets"))
     return {
@@ -113,6 +123,22 @@ def check_latest_release(repo=GITHUB_REPO, current=APP_VERSION, include_prerelea
     }
 
 
+def _is_safe_zip_member(member):
+    """跨平台防 Zip-Slip 校验：拒绝反斜杠穿越、驱动器盘符、绝对路径、NUL 字节与 .. 段。"""
+    raw = str(member or "")
+    if not raw or "\x00" in raw:
+        return False
+    posix = raw.replace("\\", "/")
+    if posix.startswith(("/", "~")):
+        return False
+    parts = [p for p in posix.split("/") if p not in ("", ".")]
+    if not parts:
+        return False
+    if ":" in parts[0]:
+        return False
+    return all(p != ".." for p in parts)
+
+
 def _download_bytes(url, timeout=15):
     req = urllib.request.Request(url, headers={"User-Agent": _UA})
     open_url = make_url_opener()
@@ -121,7 +147,7 @@ def _download_bytes(url, timeout=15):
 
 
 def download_and_stage_zip(zip_url, updates_dir=None, sha256_url="", progress_cb=None, timeout=60):
-    """下载便携版 ZIP、可选校验 SHA256 并安全解压到 staging 目录，返回包含 claude-pet.exe 的源目录。"""
+    """下载便携版 ZIP、可选校验 SHA256 并安全解压到 staging 目录，返回包含主程序 exe 的源目录。"""
     if not zip_url:
         raise ValueError("该版本未附带 Windows 便携版 ZIP 包")
 
@@ -168,11 +194,15 @@ def download_and_stage_zip(zip_url, updates_dir=None, sha256_url="", progress_cb
         shutil.rmtree(stage_dir, ignore_errors=True)
     os.makedirs(stage_dir, exist_ok=True)
 
+    real_stage = os.path.realpath(stage_dir)
     try:
         with zipfile.ZipFile(zip_path, "r") as zf:
             for member in zf.namelist():
-                norm = os.path.normpath(member)
-                if norm.startswith("..") or os.path.isabs(norm):
+                if not _is_safe_zip_member(member):
+                    raise ValueError(f"压缩包包含非法路径：{member}")
+                rel_parts = [p for p in member.replace("\\", "/").split("/") if p not in ("", ".")]
+                target = os.path.realpath(os.path.join(real_stage, *rel_parts))
+                if os.path.commonpath([real_stage, target]) != real_stage:
                     raise ValueError(f"压缩包包含非法路径：{member}")
             zf.extractall(stage_dir)
     except Exception:
@@ -337,6 +367,17 @@ try {{
     Write-Log "Updating top-level executables & scripts..."
     Get-ChildItem -LiteralPath $Src -File | ForEach-Object {{
         Copy-FileRetry $_.FullName (Join-Path $Dst $_.Name)
+    }}
+
+    # 3.5 若新版已迁移为 usage-pet.exe，清理旧名 claude-pet.exe 防止快捷方式误启旧版字节码
+    if (Test-Path -LiteralPath (Join-Path $Src 'usage-pet.exe')) {{
+        foreach ($legacyExe in @('claude-pet.exe', 'claude-pet-cli.exe')) {{
+            $legacyPath = Join-Path $Dst $legacyExe
+            if ((Test-Path -LiteralPath $legacyPath) -and (-not (Test-Path -LiteralPath (Join-Path $Src $legacyExe)))) {{
+                Write-Log "Removing legacy executable $legacyExe..."
+                Remove-Item -LiteralPath $legacyPath -Force -ErrorAction SilentlyContinue
+            }}
+        }}
     }}
 
     # 4. 等待文件系统与杀软扫描稳定后重启新版桌宠（优先 usage-pet.exe，兼容旧版 claude-pet.exe）

@@ -89,17 +89,29 @@ class RgbaImage:
     def resize_nearest(self, nw, nh):
         nw, nh = max(1, int(nw)), max(1, int(nh))
         sw, sh = self.width, self.height
-        src = self.data
+        src = bytes(self.data)
         out = bytearray(nw * nh * 4)
-        xs = [min(sw - 1, (x * sw) // nw) for x in range(nw)]
+        xs = [min(sw - 1, (x * sw) // nw) * 4 for x in range(nw)]
+        sw4 = sw * 4
+        nw4 = nw * 4
+        prev_sy = -1
+        prev_row = None
         for y in range(nh):
             sy = min(sh - 1, (y * sh) // nh)
-            srow = sy * sw * 4
-            drow = y * nw * 4
-            for x, sx in enumerate(xs):
-                si = srow + sx * 4
-                di = drow + x * 4
-                out[di:di + 4] = src[si:si + 4]
+            drow = y * nw4
+            if sy == prev_sy:
+                out[drow:drow + nw4] = prev_row
+                continue
+            srow = sy * sw4
+            row = bytearray(nw4)
+            di = 0
+            for sx4 in xs:
+                si = srow + sx4
+                row[di:di + 4] = src[si:si + 4]
+                di += 4
+            out[drow:drow + nw4] = row
+            prev_sy = sy
+            prev_row = row
         return RgbaImage(nw, nh, out)
 
     def paste(self, child, ox, oy):
@@ -107,18 +119,18 @@ class RgbaImage:
         cw, ch = child.width, child.height
         w, h = self.width, self.height
         src, dst = child.data, self.data
-        for y in range(ch):
-            dy = oy + y
-            if dy < 0 or dy >= h:
-                continue
-            for x in range(cw):
-                dx = ox + x
-                if dx < 0 or dx >= w:
-                    continue
-                si = (y * cw + x) * 4
+        x0 = max(0, -ox)
+        x1 = min(cw, w - ox)
+        if x0 >= x1:
+            return
+        for y in range(max(0, -oy), min(ch, h - oy)):
+            srow = y * cw
+            drow = (oy + y) * w + ox
+            for x in range(x0, x1):
+                si = (srow + x) * 4
                 if src[si + 3] == 0:
                     continue
-                di = (dy * w + dx) * 4
+                di = (drow + x) * 4
                 dst[di:di + 4] = src[si:si + 4]
 
 
@@ -173,17 +185,11 @@ def remove_chroma_bg(img, tol=78, defringe=True):
     data = out.data
 
     # 采样四角颜色取中位数作为底色
-    corners = [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)]
-    rs, gs, bs, alphas = [], [], [], []
-    for cx, cy in corners:
-        i = (cy * w + cx) * 4
-        rs.append(data[i])
-        gs.append(data[i + 1])
-        bs.append(data[i + 2])
-        alphas.append(data[i + 3])
-
-    # 如果本来就是透明底图，直接返回
-    if sum(1 for a in alphas if a < 20) >= 3:
+    corners = (0, w - 1, (h - 1) * w, h * w - 1)
+    rs = [data[c * 4] for c in corners]
+    gs = [data[c * 4 + 1] for c in corners]
+    bs = [data[c * 4 + 2] for c in corners]
+    if sum(1 for c in corners if data[c * 4 + 3] < 20) >= 3:
         return out
 
     rs.sort(); gs.sort(); bs.sort()
@@ -191,63 +197,117 @@ def remove_chroma_bg(img, tol=78, defringe=True):
     green_screen = (bg_g >= 150 and (bg_g - max(bg_r, bg_b)) >= 60)
     tol_sq = tol * tol
 
-    visited = bytearray(w * h)
+    n_px = w * h
+    visited = bytearray(n_px)
     q = collections.deque()
+    append = q.append
+    popleft = q.popleft
 
-    def try_seed(x, y):
-        idx = y * w + x
+    def _seed_idx(idx):
         if visited[idx]:
             return
         i = idx * 4
-        if _is_bg_pixel(data[i], data[i + 1], data[i + 2], data[i + 3],
-                         bg_r, bg_g, bg_b, green_screen, tol_sq):
+        a = data[i + 3]
+        if a < 16:
             visited[idx] = 1
-            q.append((x, y))
+            append(idx)
+            return
+        r = data[i]; g = data[i + 1]; b = data[i + 2]
+        dr = r - bg_r; dg = g - bg_g; db = b - bg_b
+        if dr * dr + dg * dg + db * db <= tol_sq or (green_screen and g >= 110 and g - (r if r > b else b) >= 45):
+            visited[idx] = 1
+            append(idx)
 
+    last_row = (h - 1) * w
     for x in range(w):
-        try_seed(x, 0)
-        try_seed(x, h - 1)
-    for y in range(h):
-        try_seed(0, y)
-        try_seed(w - 1, y)
+        _seed_idx(x)
+        _seed_idx(last_row + x)
+    for y in range(1, h - 1):
+        row = y * w
+        _seed_idx(row)
+        _seed_idx(row + w - 1)
 
+    w_minus_1 = w - 1
+    limit_down = n_px - w
     while q:
-        x, y = q.popleft()
-        i = (y * w + x) * 4
+        idx = popleft()
+        i = idx * 4
         data[i] = data[i + 1] = data[i + 2] = data[i + 3] = 0
+        x = idx % w
         if x > 0:
-            try_seed(x - 1, y)
-        if x + 1 < w:
-            try_seed(x + 1, y)
-        if y > 0:
-            try_seed(x, y - 1)
-        if y + 1 < h:
-            try_seed(x, y + 1)
+            nidx = idx - 1
+            if not visited[nidx]:
+                ni = nidx * 4
+                a = data[ni + 3]
+                if a < 16:
+                    visited[nidx] = 1; append(nidx)
+                else:
+                    r = data[ni]; g = data[ni + 1]; b = data[ni + 2]
+                    dr = r - bg_r; dg = g - bg_g; db = b - bg_b
+                    if dr * dr + dg * dg + db * db <= tol_sq or (green_screen and g >= 110 and g - (r if r > b else b) >= 45):
+                        visited[nidx] = 1; append(nidx)
+        if x < w_minus_1:
+            nidx = idx + 1
+            if not visited[nidx]:
+                ni = nidx * 4
+                a = data[ni + 3]
+                if a < 16:
+                    visited[nidx] = 1; append(nidx)
+                else:
+                    r = data[ni]; g = data[ni + 1]; b = data[ni + 2]
+                    dr = r - bg_r; dg = g - bg_g; db = b - bg_b
+                    if dr * dr + dg * dg + db * db <= tol_sq or (green_screen and g >= 110 and g - (r if r > b else b) >= 45):
+                        visited[nidx] = 1; append(nidx)
+        if idx >= w:
+            nidx = idx - w
+            if not visited[nidx]:
+                ni = nidx * 4
+                a = data[ni + 3]
+                if a < 16:
+                    visited[nidx] = 1; append(nidx)
+                else:
+                    r = data[ni]; g = data[ni + 1]; b = data[ni + 2]
+                    dr = r - bg_r; dg = g - bg_g; db = b - bg_b
+                    if dr * dr + dg * dg + db * db <= tol_sq or (green_screen and g >= 110 and g - (r if r > b else b) >= 45):
+                        visited[nidx] = 1; append(nidx)
+        if idx < limit_down:
+            nidx = idx + w
+            if not visited[nidx]:
+                ni = nidx * 4
+                a = data[ni + 3]
+                if a < 16:
+                    visited[nidx] = 1; append(nidx)
+                else:
+                    r = data[ni]; g = data[ni + 1]; b = data[ni + 2]
+                    dr = r - bg_r; dg = g - bg_g; db = b - bg_b
+                    if dr * dr + dg * dg + db * db <= tol_sq or (green_screen and g >= 110 and g - (r if r > b else b) >= 45):
+                        visited[nidx] = 1; append(nidx)
 
     if defringe and green_screen:
         # 清理紧贴透明边缘的 1-2px JPEG 绿边残留
+        w4 = w * 4
         for _ in range(2):
             to_clear = []
             for y in range(h):
+                row_i = y * w4
+                has_up = y > 0
+                has_dn = y + 1 < h
                 for x in range(w):
-                    i = (y * w + x) * 4
+                    i = row_i + x * 4
                     if data[i + 3] == 0:
                         continue
-                    # 检查四邻域是否有透明像素
-                    near_trans = (
-                        (x > 0 and data[i - 4 + 3] == 0)
-                        or (x + 1 < w and data[i + 4 + 3] == 0)
-                        or (y > 0 and data[i - w * 4 + 3] == 0)
-                        or (y + 1 < h and data[i + w * 4 + 3] == 0)
-                    )
-                    if not near_trans:
-                        continue
-                    r, g, b = data[i], data[i + 1], data[i + 2]
-                    if g > max(r, b) + 18:
-                        to_clear.append(i)
-                    elif g > max(r, b) + 6 and max(r, b) < 110:
-                        # 压低深色描边上的微弱泛绿
-                        data[i + 1] = max(r, b)
+                    if (
+                        (x > 0 and data[i - 1] == 0)
+                        or (x < w_minus_1 and data[i + 7] == 0)
+                        or (has_up and data[i - w4 + 3] == 0)
+                        or (has_dn and data[i + w4 + 3] == 0)
+                    ):
+                        r = data[i]; g = data[i + 1]; b = data[i + 2]
+                        mrb = r if r > b else b
+                        if g > mrb + 18:
+                            to_clear.append(i)
+                        elif g > mrb + 6 and mrb < 110:
+                            data[i + 1] = mrb
             for i in to_clear:
                 data[i] = data[i + 1] = data[i + 2] = data[i + 3] = 0
 
@@ -258,34 +318,51 @@ def trim_and_clean(img, min_island_px=24):
     """移除孤立杂点（如偶发散落像素或底部多余小字），裁剪到紧凑外接框。"""
     w, h = img.width, img.height
     data = img.data
-    comp_id = [-1] * (w * h)
+    n_px = w * h
+    comp_id = [-1] * n_px
     comps = []
+    w_minus_1 = w - 1
+    limit_down = n_px - w
 
-    for y in range(h):
-        for x in range(w):
-            idx = y * w + x
-            if comp_id[idx] != -1 or data[idx * 4 + 3] == 0:
-                continue
-            cid = len(comps)
-            q = collections.deque([(x, y)])
-            comp_id[idx] = cid
-            count = 0
-            min_x = max_x = x
-            min_y = max_y = y
-            while q:
-                cx, cy = q.popleft()
-                count += 1
-                if cx < min_x: min_x = cx
-                if cx > max_x: max_x = cx
-                if cy < min_y: min_y = cy
-                if cy > max_y: max_y = cy
-                for nx, ny in ((cx - 1, cy), (cx + 1, cy), (cx, cy - 1), (cx, cy + 1)):
-                    if 0 <= nx < w and 0 <= ny < h:
-                        nidx = ny * w + nx
-                        if comp_id[nidx] == -1 and data[nidx * 4 + 3] > 0:
-                            comp_id[nidx] = cid
-                            q.append((nx, ny))
-            comps.append((count, min_x, min_y, max_x, max_y))
+    for idx in range(n_px):
+        if comp_id[idx] != -1 or data[idx * 4 + 3] == 0:
+            continue
+        cid = len(comps)
+        q = collections.deque((idx,))
+        comp_id[idx] = cid
+        count = 0
+        x0 = idx % w
+        y0 = idx // w
+        min_x = max_x = x0
+        min_y = max_y = y0
+        popleft = q.popleft
+        append = q.append
+        while q:
+            cur = popleft()
+            count += 1
+            cx = cur % w
+            cy = cur // w
+            if cx < min_x: min_x = cx
+            if cx > max_x: max_x = cx
+            if cy < min_y: min_y = cy
+            if cy > max_y: max_y = cy
+            if cx > 0:
+                nidx = cur - 1
+                if comp_id[nidx] == -1 and data[nidx * 4 + 3] > 0:
+                    comp_id[nidx] = cid; append(nidx)
+            if cx < w_minus_1:
+                nidx = cur + 1
+                if comp_id[nidx] == -1 and data[nidx * 4 + 3] > 0:
+                    comp_id[nidx] = cid; append(nidx)
+            if cur >= w:
+                nidx = cur - w
+                if comp_id[nidx] == -1 and data[nidx * 4 + 3] > 0:
+                    comp_id[nidx] = cid; append(nidx)
+            if cur < limit_down:
+                nidx = cur + w
+                if comp_id[nidx] == -1 and data[nidx * 4 + 3] > 0:
+                    comp_id[nidx] = cid; append(nidx)
+        comps.append((count, min_x, min_y, max_x, max_y))
 
     if not comps:
         return img.crop(0, 0, 1, 1)
@@ -295,25 +372,20 @@ def trim_and_clean(img, min_island_px=24):
     out = img.copy()
     odata = out.data
     keep = set()
+    min_x, min_y, max_x, max_y = w, h, -1, -1
     for cid, (cnt, x0, y0, x1, y1) in enumerate(comps):
         if cnt >= min_island_px or cnt >= largest * 0.008:
             keep.add(cid)
+            if x0 < min_x: min_x = x0
+            if y0 < min_y: min_y = y0
+            if x1 > max_x: max_x = x1
+            if y1 > max_y: max_y = y1
 
-    min_x, min_y, max_x, max_y = w, h, -1, -1
-    for y in range(h):
-        for x in range(w):
-            idx = y * w + x
-            cid = comp_id[idx]
-            if cid == -1:
-                continue
-            if cid not in keep:
+    if len(keep) < len(comps):
+        for idx, cid in enumerate(comp_id):
+            if cid != -1 and cid not in keep:
                 i = idx * 4
                 odata[i] = odata[i + 1] = odata[i + 2] = odata[i + 3] = 0
-            else:
-                if x < min_x: min_x = x
-                if x > max_x: max_x = x
-                if y < min_y: min_y = y
-                if y > max_y: max_y = y
 
     if max_x < min_x:
         return img.crop(0, 0, 1, 1)
@@ -411,59 +483,84 @@ def _quantize_frames(frames):
 
 
 def _lzw_encode(indices, min_code_size=8):
-    """标准 GIF 可变位宽 LZW 压缩并按 <=255 字节分块。"""
+    """标准 GIF 可变位宽 LZW 压缩并按 <=255 字节分块（整数键哈希，零元组分配）。"""
     clear_code = 1 << min_code_size
     eoi_code = clear_code + 1
     code_size = min_code_size + 1
     next_code = eoi_code + 1
-    table = {(i,): i for i in range(clear_code)}
+    max_code_for_size = 1 << code_size
+    table = {}
 
     bit_buf = 0
     bit_count = 0
     raw = bytearray()
+    raw_append = raw.append
 
-    def emit(code):
-        nonlocal bit_buf, bit_count
-        bit_buf |= code << bit_count
+    # Emit initial clear_code
+    bit_buf |= clear_code << bit_count
+    bit_count += code_size
+    while bit_count >= 8:
+        raw_append(bit_buf & 0xFF)
+        bit_buf >>= 8
+        bit_count -= 8
+
+    if indices:
+        prefix = indices[0]
+        table_get = table.get
+        for val in indices[1:]:
+            key = (prefix << 8) | val
+            code = table_get(key)
+            if code is not None:
+                prefix = code
+            else:
+                bit_buf |= prefix << bit_count
+                bit_count += code_size
+                while bit_count >= 8:
+                    raw_append(bit_buf & 0xFF)
+                    bit_buf >>= 8
+                    bit_count -= 8
+                if next_code < 4096:
+                    table[key] = next_code
+                    next_code += 1
+                    if next_code > max_code_for_size and code_size < 12:
+                        code_size += 1
+                        max_code_for_size = 1 << code_size
+                else:
+                    bit_buf |= clear_code << bit_count
+                    bit_count += code_size
+                    while bit_count >= 8:
+                        raw_append(bit_buf & 0xFF)
+                        bit_buf >>= 8
+                        bit_count -= 8
+                    table.clear()
+                    code_size = min_code_size + 1
+                    max_code_for_size = 1 << code_size
+                    next_code = eoi_code + 1
+                prefix = val
+        bit_buf |= prefix << bit_count
         bit_count += code_size
         while bit_count >= 8:
-            raw.append(bit_buf & 0xFF)
+            raw_append(bit_buf & 0xFF)
             bit_buf >>= 8
             bit_count -= 8
 
-    emit(clear_code)
-    if indices:
-        prefix = (indices[0],)
-        for val in indices[1:]:
-            cand = prefix + (val,)
-            if cand in table:
-                prefix = cand
-            else:
-                emit(table[prefix])
-                if next_code < 4096:
-                    table[cand] = next_code
-                    next_code += 1
-                    if next_code > (1 << code_size) and code_size < 12:
-                        code_size += 1
-                else:
-                    emit(clear_code)
-                    table = {(i,): i for i in range(clear_code)}
-                    code_size = min_code_size + 1
-                    next_code = eoi_code + 1
-                prefix = (val,)
-        emit(table[prefix])
-    emit(eoi_code)
+    bit_buf |= eoi_code << bit_count
+    bit_count += code_size
+    while bit_count >= 8:
+        raw_append(bit_buf & 0xFF)
+        bit_buf >>= 8
+        bit_count -= 8
     if bit_count > 0:
-        raw.append(bit_buf & 0xFF)
+        raw_append(bit_buf & 0xFF)
 
     out = bytearray([min_code_size])
     pos = 0
     n = len(raw)
     while pos < n:
-        chunk = raw[pos:pos + 255]
-        out.append(len(chunk))
-        out.extend(chunk)
-        pos += len(chunk)
+        end = pos + 255 if pos + 255 < n else n
+        out.append(end - pos)
+        out.extend(raw[pos:end])
+        pos = end
     out.append(0)
     return bytes(out)
 
