@@ -362,7 +362,12 @@ class Pet(QWidget):
         self.providers = {}
         if self.ai_mode_on:
             self.rebuild_providers()
-        self.strip = QuotaStrip(lambda: self.providers, self.settings, stats_fn=self._strip_stats_snapshot)
+        self.strip = QuotaStrip(
+            lambda: self.providers,
+            self.settings,
+            stats_fn=self._strip_stats_snapshot,
+            suppressed_fn=lambda: (not getattr(self, "ai_mode_on", True)) or getattr(self, "_boss_hidden", False),
+        )
         self.strip.open_page.connect(self.open_provider_page)
         self.strip.open_dashboard.connect(lambda: self.open_panel(force_show=True, tab="dashboard"))
         self.strip.order_changed.connect(self._on_strip_order_changed)
@@ -1478,7 +1483,7 @@ class Pet(QWidget):
             if getattr(self, "hud", None) is not None and self.hud.isVisible():
                 self.hud.hide()
             if getattr(self, "strip", None) is not None:
-                self.strip.hide()
+                self.strip.set_suppressed(True)
             if announce:
                 self.play_once("wave", "已切换到纯桌宠陪伴模式，专心陪你喝水、站立和专注~", hold_ms=3600)
         else:
@@ -1492,7 +1497,7 @@ class Pet(QWidget):
                 pass
             self.rebuild_providers()
             if getattr(self, "strip", None) is not None:
-                self.strip.apply_visibility()
+                self.strip.set_suppressed(False)
             if announce:
                 self.play_once("cheer", "已重新开启 AI 额度监控，欢迎回来~", hold_ms=3200)
         if self.panel is not None:
@@ -4616,14 +4621,16 @@ class Pet(QWidget):
             if self.panel is not None:
                 self.panel.hide()
             if getattr(self, "strip", None) is not None:
-                self.strip.hide()
+                self.strip._sync_timers()
+                self.strip.apply_visibility()
             self.hide()
         else:
             self._boss_hidden = False
             if not getattr(self, "_pet_only_hidden", False):
                 self.show()
                 self.raise_()
-            if getattr(self, "ai_mode_on", True) and getattr(self, "strip", None) is not None:
+            if getattr(self, "strip", None) is not None:
+                self.strip._sync_timers()
                 self.strip.apply_visibility()
             if self.pending:
                 self._show_next_card()

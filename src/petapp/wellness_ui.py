@@ -162,6 +162,14 @@ class ReminderCard(QWidget):
         self._auto_hide.timeout.connect(self.dismiss)
         self.apply_theme()
 
+    @staticmethod
+    def _css_color(c, alpha=None):
+        if alpha is not None:
+            return f"rgba({c[0]}, {c[1]}, {c[2]}, {alpha})"
+        if len(c) >= 4:
+            return f"rgba({c[0]}, {c[1]}, {c[2]}, {c[3]})"
+        return f"rgb({c[0]}, {c[1]}, {c[2]})"
+
     def apply_theme(self, _theme=None):
         pal = palette()
         dark = is_dark_theme(get_theme())
@@ -172,8 +180,13 @@ class ReminderCard(QWidget):
         border = pal["border"]
         sr, sg, sb = ap["solid"]
         ir, ig, ib = ap["ink_on_solid"]
-        btn_bg = pal["box"]
-        btn_bd = pal["border"]
+        btn_bg_css = self._css_color(pal["box"])
+        btn_bd_css = self._css_color(pal["border"])
+        if pal.get("glass"):
+            snooze_hover = "rgba(255, 255, 255, 42)" if dark else "rgba(255, 255, 255, 185)"
+        else:
+            snooze_hover = f"rgba({sr}, {sg}, {sb}, {46 if dark else 28})"
+        close_hover_a = min(90, border[3]) if len(border) >= 4 else 90
         self.setStyleSheet(f"""
             QWidget {{ font-family: "Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI"; }}
             #remCard {{
@@ -194,13 +207,14 @@ class ReminderCard(QWidget):
             }}
             #remPrimary:hover {{ background: rgba({sr}, {sg}, {sb}, 225); }}
             #remSnooze {{
-                background: rgb({btn_bg[0]}, {btn_bg[1]}, {btn_bg[2]});
+                background: {btn_bg_css};
                 color: rgb({ink[0]}, {ink[1]}, {ink[2]});
-                border: 1px solid rgb({btn_bd[0]}, {btn_bd[1]}, {btn_bd[2]});
+                border: 1px solid {btn_bd_css};
                 border-radius: 8px;
                 padding: 6px 10px;
                 font-size: 12px;
             }}
+            #remSnooze:hover {{ background: {snooze_hover}; }}
             #remClose {{
                 background: transparent;
                 color: rgb({sub[0]}, {sub[1]}, {sub[2]});
@@ -209,7 +223,7 @@ class ReminderCard(QWidget):
                 font-size: 15px;
                 font-weight: 700;
             }}
-            #remClose:hover {{ background: rgba({border[0]}, {border[1]}, {border[2]}, 90); }}
+            #remClose:hover {{ background: rgba({border[0]}, {border[1]}, {border[2]}, {close_hover_a}); }}
         """)
 
     def show_reminder(self, title, body, primary_text, primary_cb, snooze_text="", snooze_cb=None,

@@ -89,8 +89,8 @@ QPushButton#smallBtn:disabled { color: rgb(190, 175, 184); border-color: rgb(245
 QPushButton#primary { border: 1px solid rgb(224, 106, 152); border-radius: 9px; padding: 4px 10px; background-color: rgb(232, 118, 162); color: white; font-size: 12px; font-weight: 700; }
 QPushButton#primary:hover { background-color: rgb(218, 96, 144); border-color: rgb(206, 84, 132); }
 QPushButton#primary:disabled { background-color: rgb(238, 190, 208); border-color: rgb(238, 190, 208); color: white; }
-QLineEdit, QPlainTextEdit, QComboBox, QDoubleSpinBox { background: white; border: 1px solid rgb(242, 213, 227); border-radius: 8px; padding: 3px 6px; }
-QLineEdit:focus, QPlainTextEdit:focus, QDoubleSpinBox:focus { border-color: rgb(232, 118, 162); }
+QLineEdit, QPlainTextEdit, QComboBox, QSpinBox, QDoubleSpinBox { background: white; color: rgb(72, 56, 66); border: 1px solid rgb(242, 213, 227); border-radius: 8px; padding: 3px 6px; }
+QLineEdit:focus, QPlainTextEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus { border-color: rgb(232, 118, 162); }
 QPushButton#soft { border: 1px solid rgb(242, 213, 227); border-radius: 10px; padding: 4px 12px; background: rgb(255, 249, 252); color: rgb(214, 92, 140); }
 QPushButton#soft:hover { background: rgb(252, 228, 238); }
 QFrame#navSide { background: rgb(255, 247, 250); border: 1px solid rgb(246, 216, 229); border-radius: 12px; }
@@ -158,8 +158,8 @@ QPushButton#smallBtn:disabled { color: rgb(118, 98, 112); border-color: rgb(66, 
 QPushButton#primary { border: 1px solid rgb(232, 114, 164); border-radius: 9px; padding: 4px 10px; background-color: rgb(224, 102, 154); color: white; font-size: 12px; font-weight: 700; }
 QPushButton#primary:hover { background-color: rgb(238, 120, 170); border-color: rgb(246, 142, 186); }
 QPushButton#primary:disabled { background-color: rgb(78, 52, 66); border-color: rgb(78, 52, 66); color: rgb(150, 128, 140); }
-QLineEdit, QPlainTextEdit, QComboBox, QDoubleSpinBox { background: rgb(24, 19, 29); color: rgb(245, 236, 242); border: 1px solid rgb(112, 74, 98); border-radius: 8px; padding: 3px 6px; }
-QLineEdit:focus, QPlainTextEdit:focus, QDoubleSpinBox:focus { border-color: rgb(246, 138, 184); }
+QLineEdit, QPlainTextEdit, QComboBox, QSpinBox, QDoubleSpinBox { background: rgb(24, 19, 29); color: rgb(245, 236, 242); border: 1px solid rgb(112, 74, 98); border-radius: 8px; padding: 3px 6px; }
+QLineEdit:focus, QPlainTextEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus { border-color: rgb(246, 138, 184); }
 QComboBox QAbstractItemView { background: rgb(34, 27, 40); color: rgb(245, 236, 242); selection-background-color: rgb(74, 42, 62); }
 QCheckBox { color: rgb(236, 224, 232); }
 QPushButton#soft { border: 1px solid rgb(124, 80, 108); border-radius: 10px; padding: 4px 12px; background: rgb(50, 36, 56); color: rgb(248, 146, 190); }
@@ -230,8 +230,8 @@ QPushButton#smallBtn:disabled { color: rgb(126, 140, 162); border-color: rgba(25
 QPushButton#primary { border: 1px solid rgba(146, 214, 255, 175); border-radius: 10px; padding: 4px 10px; background-color: rgba(46, 142, 245, 200); color: white; font-size: 12px; font-weight: 700; }
 QPushButton#primary:hover { background-color: rgba(68, 158, 255, 228); border-color: rgba(176, 226, 255, 210); }
 QPushButton#primary:disabled { background-color: rgba(255, 255, 255, 20); border-color: rgba(255, 255, 255, 24); color: rgb(146, 158, 178); }
-QLineEdit, QPlainTextEdit, QComboBox, QDoubleSpinBox { background: rgba(10, 14, 24, 108); color: rgb(246, 250, 255); border: 1px solid rgba(255, 255, 255, 42); border-radius: 9px; padding: 3px 6px; }
-QLineEdit:focus, QPlainTextEdit:focus, QDoubleSpinBox:focus { border-color: rgba(124, 202, 255, 200); }
+QLineEdit, QPlainTextEdit, QComboBox, QSpinBox, QDoubleSpinBox { background: rgba(10, 14, 24, 108); color: rgb(246, 250, 255); border: 1px solid rgba(255, 255, 255, 42); border-radius: 9px; padding: 3px 6px; }
+QLineEdit:focus, QPlainTextEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus { border-color: rgba(124, 202, 255, 200); }
 QComboBox QAbstractItemView { background: rgba(18, 24, 38, 220); color: rgb(246, 250, 255); selection-background-color: rgba(108, 190, 255, 72); border: 1px solid rgba(255, 255, 255, 56); }
 QCheckBox { color: rgb(236, 242, 252); }
 QPushButton#soft { border: 1px solid rgba(255, 255, 255, 40); border-radius: 10px; padding: 4px 12px; background: rgba(255, 255, 255, 22); color: rgb(144, 216, 255); }
@@ -304,8 +304,8 @@ QPushButton#smallBtn:disabled { color: rgb(138, 150, 168); border-color: rgba(25
 QPushButton#primary { border: 1px solid rgba(10, 122, 255, 210); border-radius: 10px; padding: 4px 10px; background-color: rgba(10, 122, 255, 212); color: white; font-size: 12px; font-weight: 700; }
 QPushButton#primary:hover { background-color: rgba(0, 108, 236, 232); border-color: rgba(0, 108, 236, 232); }
 QPushButton#primary:disabled { background-color: rgba(10, 122, 255, 90); border-color: transparent; color: white; }
-QLineEdit, QPlainTextEdit, QComboBox, QDoubleSpinBox { background: rgba(255, 255, 255, 134); color: rgb(20, 28, 42); border: 1px solid rgba(130, 152, 188, 92); border-radius: 9px; padding: 3px 6px; }
-QLineEdit:focus, QPlainTextEdit:focus, QDoubleSpinBox:focus { border-color: rgb(10, 122, 255); }
+QLineEdit, QPlainTextEdit, QComboBox, QSpinBox, QDoubleSpinBox { background: rgba(255, 255, 255, 134); color: rgb(20, 28, 42); border: 1px solid rgba(130, 152, 188, 92); border-radius: 9px; padding: 3px 6px; }
+QLineEdit:focus, QPlainTextEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus { border-color: rgb(10, 122, 255); }
 QComboBox QAbstractItemView { background: rgba(246, 249, 255, 224); color: rgb(20, 28, 42); selection-background-color: rgba(10, 122, 255, 42); }
 QCheckBox { color: rgb(24, 34, 50); }
 QPushButton#soft { border: 1px solid rgba(255, 255, 255, 175); border-radius: 10px; padding: 4px 12px; background: rgba(255, 255, 255, 126); color: rgb(10, 114, 242); }
@@ -475,7 +475,7 @@ def _accent_override_qss(theme):
         f"QSlider::groove:horizontal {{ height: 5px; border-radius: 2px; background: {groove_bg}; }}",
         f"QSlider::sub-page:horizontal {{ height: 5px; border-radius: 2px; background: rgb({sr}, {sg}, {sb}); }}",
         f"QSlider::handle:horizontal {{ width: 14px; height: 14px; margin: -5px 0; border-radius: 7px; background: {handle_bg}; border: 2px solid rgb({sr}, {sg}, {sb}); }}",
-        f"QLineEdit:focus, QComboBox:focus, QPlainTextEdit:focus {{ border-color: rgb({sr}, {sg}, {sb}); }}",
+        f"QLineEdit:focus, QComboBox:focus, QPlainTextEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus {{ border-color: rgb({sr}, {sg}, {sb}); }}",
         f"QComboBox QAbstractItemView::item:selected {{ background: rgb({sr}, {sg}, {sb}); color: rgb({ir}, {ig}, {ib}); }}",
 
         # 拖拽排序列表（AI 平台顺序）

@@ -2,6 +2,11 @@
 
 All notable changes to **Usage Pet** (formerly Claude Pet) are documented in this file.
 
+## v1.1.2 (2026-12-09)
+- **fix(wellness-ui)**: Preserved RGBA alpha channel in `ReminderCard.apply_theme()` (`_css_color`) so the snooze button ("15分后再说") renders as frosted translucent glass with crisp white ink under the **Glass Dark** theme instead of opaque white-on-white, and added hover styling.
+- **fix(settings-ui)**: Added `QSpinBox` and `QSpinBox:focus` selectors across all 4 theme stylesheets and the dynamic accent override in `panel.py`, fixing white-on-white integer spinboxes in Dark and Glass Dark themes.
+- **fix(pure-pet)**: Guarded `QuotaStrip.apply_visibility()` and `_sync_timers()` with `_is_suppressed()` (`ai_mode_on == False` and Boss-Key hidden state) and wired `suppressed_fn` / `set_suppressed()` from `Pet`, preventing the 2-second fullscreen check timer from resurfacing the top quota bar in Pure Pet Mode or Boss-Hidden mode.
+
 ## v1.1.1 (2026-12-09)
 - **fix(updater)**: Automatically remove stale legacy `claude-pet.exe` / `claude-pet-cli.exe` binaries after upgrading to `usage-pet.exe` (both in `apply_update.ps1` and Inno Setup `[InstallDelete]`) so users upgrading from `v0.9.x` never accidentally relaunch old embedded bytecode; fixed prerelease-to-stable comparison (`1.0.0 > 1.0.0-beta`) via `_version_sort_key()`; hardened ZIP staging against cross-platform backslash/drive-letter Zip-Slip attacks (`_is_safe_zip_member` + `os.path.commonpath`).
 - **fix(security-invariants)**: Hardened sanitized backup export (`backup.py`) to redact `webhook_url`, credentialed multi-scheme URLs (`socks5://`, `https://`), and secret/token settings keys, and made `import_backup()` validate all entries atomically before writing to disk; fixed `WellnessStore` todo-toggle and water undo/redo XP & goal-hit farming and stabilized incremental `water_ml` updates; deduplicated `StripPrefs.arrange()` in $O(N)$ and fixed `strip_pos_for()` top-dock height clamping; fixed `_FitScrollArea` horizontal clipping on scrollbar appearance via `viewportEvent`.

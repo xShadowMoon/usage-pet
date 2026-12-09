@@ -703,6 +703,79 @@ class TestSettingsUIAndUpdaterCleanupProperties(unittest.TestCase):
             self.assertIn("Removing legacy executable", text)
             self.assertIn("'claude-pet.exe', 'claude-pet-cli.exe'", text)
 
+    def test_reminder_card_preserves_rgba_alpha_on_glass_dark(self):
+        """Bug #1 regression: glass_dark #remSnooze must preserve RGBA alpha, never opaque rgb(255,255,255)."""
+        from petapp.wellness_ui import ReminderCard
+        card = ReminderCard()
+        for theme in ("light", "dark", "glass_dark", "glass_light"):
+            common.set_theme(theme)
+            card.apply_theme()
+            qss = card.styleSheet()
+            box = common.palette(theme)["box"]
+            if len(box) >= 4:
+                self.assertIn(f"rgba({box[0]}, {box[1]}, {box[2]}, {box[3]})", qss)
+                self.assertNotIn("background: rgb(255, 255, 255)", qss)
+        card.close()
+
+    def test_qspinbox_styled_across_all_four_themes(self):
+        """Bug #2 regression: QSpinBox & QSpinBox:focus must be styled in all 4 themes (no white-on-white in dark)."""
+        for theme in ("light", "dark", "glass_dark", "glass_light"):
+            qss = panel.panel_qss(theme)
+            self.assertIn("QSpinBox,", qss, f"QSpinBox missing in {theme} QSS")
+            self.assertIn("QSpinBox:focus", qss, f"QSpinBox:focus missing in {theme} QSS")
+
+    def test_quota_strip_stays_hidden_in_pure_pet_mode_across_fullscreen_checks(self):
+        """Bug #3 regression: 2s _check_fullscreen() must never resurface QuotaStrip in Pure Pet Mode or Boss Hide."""
+        class _FakeProvider:
+            kind = "claude"
+            name = "Claude"
+            changed = mock.MagicMock()
+            def state(self, _now=None):
+                return {
+                    "id": "claude",
+                    "kind": "claude",
+                    "name": "Claude",
+                    "windows": [{"label": "5小时", "used": 20.0, "frac": 0.2, "level": "good"}],
+                }
+
+        class _FakeSettings:
+            def __init__(self, ai_mode_on=True):
+                self._d = {"strip": True, "ai_mode_on": ai_mode_on}
+            def value(self, k, d=None, type=None):
+                return self._d.get(k, d)
+            def setValue(self, k, v):
+                self._d[k] = v
+
+        ai_state = {"ai_mode_on": True, "boss": False}
+        st = _FakeSettings(ai_mode_on=True)
+        qs = strip.QuotaStrip(
+            lambda: {"claude": _FakeProvider()},
+            st,
+            fullscreen_check=lambda: None,
+            suppressed_fn=lambda: (not ai_state["ai_mode_on"]) or ai_state["boss"],
+        )
+        qs.apply_visibility()
+        self.assertTrue(qs.isVisible())
+
+        # Switch to Pure Pet Mode -> strip hides, timers stop, repeated _check_fullscreen never re-shows it
+        ai_state["ai_mode_on"] = False
+        st.setValue("ai_mode_on", False)
+        qs.set_suppressed(True)
+        self.assertFalse(qs.isVisible())
+        self.assertFalse(qs._fs_timer.isActive())
+        for _ in range(10):
+            qs._check_fullscreen()
+            qs.apply_visibility()
+            self.assertFalse(qs.isVisible(), "QuotaStrip must never resurface in Pure Pet Mode")
+
+        # Also test settings-only ai_mode_on=False without suppressed_fn
+        qs2 = strip.QuotaStrip(lambda: {"claude": _FakeProvider()}, _FakeSettings(ai_mode_on=False), fullscreen_check=lambda: None)
+        qs2._check_fullscreen()
+        qs2.apply_visibility()
+        self.assertFalse(qs2.isVisible())
+        qs.close()
+        qs2.close()
+
 
 if __name__ == "__main__":
     unittest.main()

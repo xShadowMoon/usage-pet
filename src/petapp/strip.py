@@ -321,7 +321,7 @@ class QuotaStrip(QWidget):
     closed = Signal()                   # 右键"关掉顶部额度条"
     order_changed = Signal()            # 排序或显示项变化时通知设置页/总览同步
 
-    def __init__(self, providers, settings, fullscreen_check=None, stats_fn=None):
+    def __init__(self, providers, settings, fullscreen_check=None, stats_fn=None, suppressed_fn=None):
         super().__init__(None)
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool
                             | Qt.WindowDoesNotAcceptFocus | Qt.NoDropShadowWindowHint)
@@ -330,6 +330,8 @@ class QuotaStrip(QWidget):
         self.setMouseTracking(True)
         self.providers = providers          # 可调用：返回 {id: Provider}
         self.stats_fn = stats_fn            # 可选：返回今日/本月/会话/速率/预测快照
+        self._suppressed_fn = suppressed_fn # 可选：返回 True 时强制抑制显示（纯桌宠模式 / 老板键）
+        self._suppressed = False
         self.prefs = StripPrefs(settings)
         self.fullscreen_check = fullscreen_check or winutil.foreground_fullscreen
         self.expanded = False
@@ -376,8 +378,30 @@ class QuotaStrip(QWidget):
         self.bind_providers()
         self.refresh(force=True)
 
+    def _is_suppressed(self):
+        """纯桌宠模式、老板键隐藏或外部抑制时，顶部额度条绝不弹出。"""
+        if getattr(self, "_suppressed", False):
+            return True
+        if callable(getattr(self, "_suppressed_fn", None)):
+            try:
+                if self._suppressed_fn():
+                    return True
+            except Exception:
+                pass
+        try:
+            if not _bool(self.prefs.s.value("ai_mode_on", True)):
+                return True
+        except Exception:
+            pass
+        return False
+
+    def set_suppressed(self, suppressed):
+        self._suppressed = bool(suppressed)
+        self._sync_timers()
+        self.apply_visibility()
+
     def _sync_timers(self):
-        if self.prefs.enabled:
+        if self.prefs.enabled and not self._is_suppressed():
             if not self._tick.isActive():
                 self._tick.start(10000)             # 10 秒核一次倒计时与用量摘要
             if not self._fs_timer.isActive():
@@ -479,8 +503,8 @@ class QuotaStrip(QWidget):
             self.apply_visibility()
 
     def apply_visibility(self):
-        """开着、没被全屏挡、有格子可画，才显示。"""
-        want = self.prefs.enabled and not self._fs_hidden and bool(self.cells)
+        """开着、未处于纯桌宠/老板键抑制、没被全屏挡、有格子可画，才显示。"""
+        want = self.prefs.enabled and not self._is_suppressed() and not self._fs_hidden and bool(self.cells)
         if want and not self.isVisible():
             self.refresh()
             self.show()
