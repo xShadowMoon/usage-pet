@@ -501,3 +501,23 @@ def apply_glass_effect(hwnd, mode="none", rect=None, radius=16):
         return False
     return False
 
+
+def is_only_ctrl_pressed():
+    """Windows 下查询当前是否「仅按住 Ctrl」（未同时按 Shift/Alt/Win）。非 Windows 返回 None。"""
+    if not IS_WIN:
+        return None
+    try:
+        fn = user32.GetAsyncKeyState
+        def _down(vk):
+            return bool(fn(vk) & 0x8000)
+        return (
+            _down(0x11)           # VK_CONTROL
+            and not _down(0x10)   # VK_SHIFT
+            and not _down(0x12)   # VK_MENU (Alt)
+            and not _down(0x5B)   # VK_LWIN
+            and not _down(0x5C)   # VK_RWIN
+        )
+    except Exception:
+        return False
+
+

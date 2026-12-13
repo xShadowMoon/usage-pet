@@ -221,3 +221,117 @@ class Bubble(QWidget):
                 p.drawText(QRectF(PAD_X, y, w - PAD_X * 2, self._sub_h),
                            Qt.AlignLeft | Qt.AlignVCenter, line)
                 y += self._sub_h
+
+
+class WhatsNewCard(QWidget):
+    """升级后首次启动浮在桌宠头顶的精简新功能卡片：一句话 + 「去看看 ›」「知道了」，30 秒自动收起。"""
+
+    def __init__(self, on_open=None, on_dismiss=None):
+        super().__init__(None)
+        from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout
+        self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
+        self.setAttribute(Qt.WA_ShowWithoutActivating, True)
+        self.setFixedWidth(258)
+
+        self._on_open = on_open
+        self._on_dismiss = on_dismiss
+        self._count = 0
+
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(4, 4, 4, 4)
+        self.card = QFrame()
+        self.card.setObjectName("wnCard")
+        outer.addWidget(self.card)
+
+        lay = QVBoxLayout(self.card)
+        lay.setContentsMargins(12, 10, 12, 10)
+        lay.setSpacing(8)
+
+        self.title_lbl = QLabel("")
+        self.title_lbl.setObjectName("wnTitle")
+        self.title_lbl.setWordWrap(True)
+        lay.addWidget(self.title_lbl)
+
+        btn_row = QHBoxLayout()
+        btn_row.setSpacing(6)
+        self.open_btn = QPushButton("去看看 ›")
+        self.open_btn.setObjectName("wnPrimary")
+        self.open_btn.setCursor(Qt.PointingHandCursor)
+        self.open_btn.clicked.connect(self._handle_open)
+        btn_row.addWidget(self.open_btn, 1)
+
+        self.dismiss_btn = QPushButton("知道了")
+        self.dismiss_btn.setObjectName("wnSecondary")
+        self.dismiss_btn.setCursor(Qt.PointingHandCursor)
+        self.dismiss_btn.clicked.connect(self.dismiss)
+        btn_row.addWidget(self.dismiss_btn)
+        lay.addLayout(btn_row)
+
+        self._auto_timer = QTimer(self)
+        self._auto_timer.setSingleShot(True)
+        self._auto_timer.timeout.connect(self.dismiss)
+        self.apply_theme()
+
+    def apply_theme(self):
+        from .common import accent_palette, get_accent_color, get_theme, is_dark_theme, palette
+        pal = palette()
+        dark = is_dark_theme(get_theme())
+        ap = accent_palette(dark=dark, color=get_accent_color())
+        bg = f"rgba({pal['card'][0]}, {pal['card'][1]}, {pal['card'][2]}, {int(pal.get('card_alpha', 244))})"
+        bd = f"rgba({ap['solid'][0]}, {ap['solid'][1]}, {ap['solid'][2]}, 205)"
+        ink = f"rgb({pal['ink'][0]}, {pal['ink'][1]}, {pal['ink'][2]})"
+        sec_bg = f"rgba({pal['box'][0]}, {pal['box'][1]}, {pal['box'][2]}, {220 if dark else 235})"
+        sec_bd = f"rgba({pal['border'][0]}, {pal['border'][1]}, {pal['border'][2]}, 190)"
+        pri_bg = f"rgb({ap['solid'][0]}, {ap['solid'][1]}, {ap['solid'][2]})"
+        pri_hov = f"rgb({ap['hover'][0]}, {ap['hover'][1]}, {ap['hover'][2]})"
+        self.setStyleSheet(
+            f"QFrame#wnCard {{ background: {bg}; border: 1.3px solid {bd}; border-radius: 12px; }}"
+            f"QLabel#wnTitle {{ color: {ink}; font-size: 13px; font-weight: 600; background: transparent; }}"
+            f"QPushButton#wnPrimary {{ background: {pri_bg}; color: #ffffff; border: none; border-radius: 7px; "
+            f"padding: 5px 10px; font-size: 12px; font-weight: 600; }}"
+            f"QPushButton#wnPrimary:hover {{ background: {pri_hov}; }}"
+            f"QPushButton#wnSecondary {{ background: {sec_bg}; color: {ink}; border: 1px solid {sec_bd}; "
+            f"border-radius: 7px; padding: 5px 10px; font-size: 12px; }}"
+        )
+
+    def show_upgrade(self, count, version="", timeout_ms=30000):
+        n = max(1, int(count or 1))
+        self._count = n
+        ver_tag = f" v{version}" if version else ""
+        self.title_lbl.setText(f"✨ 更新好啦{ver_tag}！这次多了 {n} 个新功能")
+        self.apply_theme()
+        self.adjustSize()
+        self.show()
+        self.raise_()
+        if timeout_ms and timeout_ms > 0:
+            self._auto_timer.start(int(timeout_ms))
+        else:
+            self._auto_timer.stop()
+
+    def anchor_to(self, cx, bottom_y):
+        from PySide6.QtCore import QPoint
+        from PySide6.QtGui import QGuiApplication
+        x = int(cx - self.width() / 2)
+        y = int(bottom_y - self.height())
+        sc = QGuiApplication.screenAt(QPoint(int(cx), int(bottom_y))) or QGuiApplication.primaryScreen()
+        if sc is not None:
+            area = sc.availableGeometry()
+            x = max(area.left() + 6, min(x, area.right() - self.width() - 6))
+            y = max(area.top() + 6, min(y, area.bottom() - self.height() - 6))
+        if x != self.x() or y != self.y():
+            self.move(x, y)
+
+    def _handle_open(self):
+        self._auto_timer.stop()
+        self.hide()
+        if callable(self._on_open):
+            self._on_open()
+
+    def dismiss(self):
+        self._auto_timer.stop()
+        was_vis = self.isVisible()
+        self.hide()
+        if was_vis and callable(self._on_dismiss):
+            self._on_dismiss()
+

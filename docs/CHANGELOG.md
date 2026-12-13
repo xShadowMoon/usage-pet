@@ -2,6 +2,13 @@
 
 All notable changes to **Usage Pet** (formerly Claude Pet) are documented in this file.
 
+## v1.1.5 (2026-12-13)
+- **feat(codex-rpc)**: Gracefully close `codex app-server` stdin before falling back to process-tree termination (preventing intermittent Windows `git.exe 0xc0000142` error dialogs), and add automatic Windows WSL fallback (`wsl_running_distros` / `find_wsl_codex`) when local Codex is unavailable and WSL is already running.
+- **feat(yield)**: Added temporary hover-`Ctrl` (macOS `⌥`) click-through yield (`yield_next` / `Pet._sync_yield_hover`): pressing `Ctrl` while hovering over the pet makes it translucent and click-through until the cursor leaves the pet, allowing normal clicks on buttons behind it without toggling global click-through.
+- **feat(peak-hours)**: Added `src/petapp/peak_hours.py` and `PeakHoursBar` displaying a 24h Beijing-time (UTC+8) peak/valley bar and next-transition countdown on DeepSeek and Zhipu GLM provider cards.
+- **feat(whats-new)**: Added post-upgrade `WhatsNewCard` floating discovery card, Settings → `✨ 新功能` section with unread indicator, and `去设置 ›` deep-link scroll-and-highlight navigation (`SettingsPage.jump_to_setting`).
+- **feat(diagnostics)**: Added privacy-safe dual-side rolling JSONL event ledger (`src/petapp/ledger.py`, hook + pet streams, 6-char hashed session IDs, zero prompts/paths/secrets) and categorized diagnostic export (`all / action / quota / display`).
+
 ## v1.1.3 (2026-12-13)
 - **fix(quota-lifecycle)**: Fixed a critical bug where toggling Pure Pet Mode off and back on left `UsageHub` and `CodexMonitor` background polling threads permanently stopped (`_stop` not reset on `start()`), causing Claude/Codex quotas to freeze on stale values.
 - **fix(statusline-upgrade)**: Detected stale legacy `claude-pet-cli.exe` entries in `~/.claude/settings.json`'s `statusLine` inside `hooks_status()` and added silent startup auto-repair (`Pet._auto_repair_hooks_path()`) so upgrades from `v0.9.x` automatically restore live per-turn Claude Code quota pushing without manual reconnection.

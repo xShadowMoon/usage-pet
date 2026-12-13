@@ -36,7 +36,7 @@ from . import updater, winutil
 from .ambient import Ambient
 from .animator import Animator
 from .approval import ApprovalCard
-from .bubble import Bubble
+from .bubble import Bubble, WhatsNewCard
 from .common import (ACCENT_DEFAULT, APP_DIR, APP_VERSION, ASSET_DIR, DATA_DIR, DEFAULT_ASSET_DIR,
                      GLASS_OPACITY_DEFAULT, accent_palette, data_path, fmt_clock, fmt_money, fmt_span, fmt_tokens,
                      get_theme, load_json, set_accent_color, set_glass_opacity, set_proxy, set_theme, style_menu)
@@ -53,7 +53,7 @@ from .states import (
     STATES,
     WALK_STATES,
 )
-from . import agent_stats, backup, cc_status, hotkeys, usage_cli
+from . import agent_stats, backup, cc_status, hotkeys, ledger, usage_cli, whats_new
 from . import providers as quota_providers
 from . import sync_hub
 from .secret_store import SecretStore
@@ -128,6 +128,21 @@ def clamp(value, low, high):
     return max(low, min(high, value))
 
 
+def yield_next(yielding, over, only_modifier):
+    """临时让开状态转移：悬停且仅按住修饰键时进入穿透；进入后松开键仍保持穿透，鼠标移出桌宠即恢复。"""
+    return bool(over) if yielding else bool(over and only_modifier)
+
+
+def is_yield_modifier_only():
+    """检查当前是否仅按住「让开」修饰键（Windows/Linux: Ctrl，macOS: Option/Alt）。"""
+    win_val = winutil.is_only_ctrl_pressed()
+    if win_val is not None:
+        return bool(win_val)
+    mods = QGuiApplication.queryKeyboardModifiers()
+    target = Qt.AltModifier if sys.platform == "darwin" else Qt.ControlModifier
+    return mods == target
+
+
 def apply_turn_extras(s, info):
     """一轮结束后从记录里补上：上下文占用（状态栏没给的时候）、缓存还热多久、每秒输出多少 token。"""
     ctx = info.get("ctx") or {}
@@ -198,6 +213,10 @@ class Pet(QWidget):
         self.theme_key = str(st.value("hotkey_theme", "") or "")
         self.click_through_key = str(st.value("hotkey_click_through", "Alt+Shift+X") or "")
         self.click_through_on = False   # 启动时始终不穿透，防止用户找不到入口
+        self.yield_ctrl_on = st.value("yield_ctrl_on", True, type=bool)
+        self._yield_on = False
+        self._effective_passthrough = False
+        self.peak_hours_bar_on = st.value("peak_hours_bar_on", True, type=bool)
         self.toast_on = st.value("toast_notify", False, type=bool)
         self.webhook_on = st.value("webhook_notify", False, type=bool)
         self.webhook_url = str(st.value("webhook_url", "") or "")
@@ -282,6 +301,12 @@ class Pet(QWidget):
         self.stats = self._load_stats()
 
         self.bubble = Bubble()
+        self.whats_new_card = WhatsNewCard(
+            on_open=self.open_whats_new_settings,
+            on_dismiss=self._on_whats_new_dismissed,
+        )
+        self._pending_whats_new = None
+        self._init_whats_new_state()
 
         # ---- 额度、会话、审批 ----
         self.hud = QuotaHud()
@@ -401,6 +426,7 @@ class Pet(QWidget):
 
         QTimer.singleShot(600, lambda: self.trigger("session_start", {}, from_hook=False))
         QTimer.singleShot(1400, self._maybe_show_welcome)
+        QTimer.singleShot(2600, self._maybe_show_whats_new)
         QTimer.singleShot(15000, self._maybe_auto_check_update)
 
     # ==================================================================
@@ -585,9 +611,16 @@ class Pet(QWidget):
     # ==================================================================
 
     def on_hook(self, p):
+        ev_raw = str((p or {}).get("hook_event_name") or "")
+        tool_raw = str((p or {}).get("tool_name") or "")
+        sid_raw = str((p or {}).get("session_id") or "")
         if not getattr(self, "ai_mode_on", True):
+            ledger.record("pet", src="claude", ev=ev_raw, tool=tool_raw, sid=sid_raw,
+                          result="dropped", detail="pure_pet")
             return
         if usage_cli.is_probe_cwd(p.get("cwd")):
+            ledger.record("pet", src="claude", ev=ev_raw, tool=tool_raw, sid=sid_raw,
+                          result="dropped", detail="probe_cwd")
             return                      # 桌宠自己读额度用的探测会话，不算真会话
         now = time.time()
         upd = self.tracker.apply(p, now)
@@ -601,6 +634,8 @@ class Pet(QWidget):
             if upd and not upd.get("quiet") and EVENT_MAP.get(upd["event"], {}).get("state") != "waiting":
                 upd = dict(upd, quiet=True)
         if not upd:
+            ledger.record("pet", src="claude", ev=ev_raw, tool=tool_raw, sid=sid_raw,
+                          result="skipped", detail="no_change")
             self._refresh_views()
             return
         self._claude_at = now
@@ -627,8 +662,12 @@ class Pet(QWidget):
 
         if not upd.get("quiet"):
             self._react(event, upd, s)
+            ledger.record("pet", src="claude", ev=ev_raw or event, tool=tool_raw, sid=sid_raw,
+                          result="played", detail=f"state={self.state}")
         else:
             self._sync_derived_state(reset_to_idle=(event == "session_end"))
+            ledger.record("pet", src="claude", ev=ev_raw or event, tool=tool_raw, sid=sid_raw,
+                          result="quiet", detail=f"state={self.state}")
         self._refresh_views()
 
     def on_codex(self, data):
@@ -1250,6 +1289,11 @@ class Pet(QWidget):
     def on_agent_event(self, data):
         """处理任意外部 Agent 通过 POST /agent/event 或 CLI 发来的状态与用量事件。"""
         if not getattr(self, "ai_mode_on", True):
+            if isinstance(data, dict):
+                ledger.record("pet", src="agent", ev=str(data.get("state") or "working"),
+                              tool=str(data.get("agent") or "custom_agent"),
+                              sid=str(data.get("session_id") or ""),
+                              result="dropped", detail="pure_pet")
             return
         if not isinstance(data, dict):
             return
@@ -1295,6 +1339,13 @@ class Pet(QWidget):
             else:
                 self._overlay_until = 0.0
                 self.set_base_state(pet_state, bubble, bubble_ms=4200)
+            ledger.record("pet", src="agent", ev=state, tool=aid,
+                          sid=str(data.get("session_id") or ""),
+                          result="played", detail=f"state={pet_state}")
+        else:
+            ledger.record("pet", src="agent", ev=state, tool=aid,
+                          sid=str(data.get("session_id") or ""),
+                          result="skipped", detail="approval_pending")
         if state == "waiting":
             self.jump_cooldown = 0.0
             self._beep("waiting")
@@ -1456,6 +1507,7 @@ class Pet(QWidget):
         from .panel import UsagePanel
         if self.panel is None:
             self.panel = UsagePanel(self.usage, self)
+            self._sync_update_badge()
         if self.panel.isVisible() and not force_show and tab is None:
             self.panel.hide()
             return
@@ -2352,10 +2404,13 @@ class Pet(QWidget):
         if paint_sig != self._paint_sig:
             self._paint_sig = paint_sig
             self.update()
+        self._sync_yield_hover()
         self._place_hud(now)
         self._place_mini_pill(now)
         if self.bubble.isVisible():
             self._place_bubble()
+        if getattr(self, "whats_new_card", None) is not None and self.whats_new_card.isVisible():
+            self._place_whats_new_card()
         if self.card.isVisible() and self._card_anchor is not None:
             ax, ay, ch = self._card_anchor
             if abs(self.ax - ax) > 30 or abs(self.ay - ay) > 30 or ch != self.card.height():
@@ -2847,7 +2902,8 @@ class Pet(QWidget):
     def _sync_hud_hover(self, now, position=None):
         if (not getattr(self, "ai_mode_on", True)
                 or not self.hud_on or not self.isVisible() or self.card.isVisible()
-                or self._is_menu_open() or getattr(self, "click_through_on", False)):
+                or self._is_menu_open() or getattr(self, "click_through_on", False)
+                or getattr(self, "_yield_on", False)):
             if self.hud.isVisible():
                 self.hud.hide()
             self._hud_hover_until = 0.0
@@ -2878,6 +2934,9 @@ class Pet(QWidget):
 
     def hideEvent(self, event):
         self._cancel_drag(restore_state=False)
+        if getattr(self, "_yield_on", False):
+            self._yield_on = False
+            self._apply_input_passthrough()
         if hasattr(self, "anim") and self.anim is not None:
             self.anim.set_paused(True)
         self._sync_tick_rate()
@@ -3136,6 +3195,8 @@ class Pet(QWidget):
             self.mini_pill.update()
         if getattr(self, "reminder_card", None) is not None:
             self.reminder_card.apply_theme(self.theme)
+        if getattr(self, "whats_new_card", None) is not None:
+            self.whats_new_card.apply_theme()
 
     def set_theme_mode(self, name):
         self.theme = set_theme(name)
@@ -4024,11 +4085,15 @@ class Pet(QWidget):
             s = re.sub(pat, rep, s)
         return s
 
-    def build_diagnostic_report(self):
-        """生成可安全发给 GitHub Issue 的脱敏诊断文本。"""
+    def build_diagnostic_report(self, category="all"):
+        """生成可安全发给 GitHub Issue 的脱敏诊断文本；支持按故障类型裁剪（all / action / quota / display）。"""
         import platform
         import shutil
         from . import agent_stats, install_hooks
+
+        cat = str(category or "all").strip().lower()
+        if cat not in ("all", "action", "quota", "display"):
+            cat = "all"
 
         st = install_hooks.hooks_status()
         gem_st = agent_stats.gemini_hooks_status()
@@ -4037,22 +4102,66 @@ class Pet(QWidget):
         la = getattr(self, "local_agents", None) or {}
         la_found = [k for k, v in la.items() if isinstance(v, dict) and v.get("found")]
         lines = [
-            f"Usage Pet v{APP_VERSION} ({mode})",
+            f"Usage Pet v{APP_VERSION} ({mode}) [category={cat}]",
             f"OS: {platform.platform()} | Python: {sys.version.split()[0]}",
             f"Skin: {self.anim.active_skin_id()} | Port: {self.port} | curl: {bool(shutil.which('curl'))}",
             f"Theme: {get_theme()} (glass_opacity={getattr(self, 'glass_opacity', 38)}%) | Dialogue: {getattr(self, 'dialogue_pack', 'default')}",
             f"Quiet hours: enabled={getattr(self, 'quiet_hours_on', False)} ({getattr(self, 'quiet_start_hour', 23):02d}:00-{getattr(self, 'quiet_end_hour', 8):02d}:00)",
-            f"Claude hooks: installed={st.get('installed')} count={st.get('count')} path_matches={st.get('path_matches')}",
-            f"Gemini CLI hooks: installed={gem_st.get('installed')} | Cursor hooks: installed={cur_st.get('installed')}",
-            f"Codex enabled: {self.codex_on} | Local agents detected: {', '.join(la_found) or 'none'}",
         ]
-        prov_lines = []
-        for pid, p in getattr(self, "providers", {}).items():
-            pst = p.state()
-            prov_lines.append(f"  - {pid} ({p.kind}): windows={len(pst.get('windows') or [])} err={pst.get('error') or 'none'}")
-        if prov_lines:
-            lines.append("Providers:")
-            lines.extend(prov_lines)
+
+        if cat in ("all", "action"):
+            lines.extend([
+                f"Claude hooks: installed={st.get('installed')} count={st.get('count')} path_matches={st.get('path_matches')}",
+                f"Gemini CLI hooks: installed={gem_st.get('installed')} | Cursor hooks: installed={cur_st.get('installed')}",
+                f"Codex enabled: {self.codex_on} | AI mode: {getattr(self, 'ai_mode_on', True)} | Local agents detected: {', '.join(la_found) or 'none'}",
+                f"Pet state: state={self.state} base={self.base_state} sessions={len(self.tracker.sessions)} pending_cards={len(self.pending)}",
+            ])
+            limit = 30 if cat == "action" else 15
+            hook_tail = ledger.format_lines("hook", limit=limit)
+            pet_tail = ledger.format_lines("pet", limit=limit)
+            if hook_tail:
+                lines.append(f"Recent hook ledger (last {len(hook_tail)}):")
+                lines.extend(hook_tail)
+            if pet_tail:
+                lines.append(f"Recent pet ledger (last {len(pet_tail)}):")
+                lines.extend(pet_tail)
+
+        if cat in ("all", "quota"):
+            codex_q = getattr(self.codex, "quota", None) or {}
+            codex_wsl = getattr(self.codex, "wsl_note", "") or "none"
+            lines.append(
+                f"Codex quota: source={codex_q.get('source') or 'none'} "
+                f"err={getattr(self.codex, 'quota_error', '') or 'none'} wsl={codex_wsl}"
+            )
+            prov_lines = []
+            for pid, p in getattr(self, "providers", {}).items():
+                pst = p.state()
+                prov_lines.append(f"  - {pid} ({p.kind}): windows={len(pst.get('windows') or [])} err={pst.get('error') or 'none'}")
+            if prov_lines:
+                lines.append("Providers:")
+                lines.extend(prov_lines)
+
+        if cat in ("all", "display"):
+            strip = getattr(self, "strip", None)
+            strip_info = (
+                f"vis={strip.isVisible()} style={getattr(strip.prefs, 'style', 'ring')} "
+                f"dock={getattr(strip.prefs, 'dock', 'top')} size={getattr(strip.prefs, 'size', 'sm')}"
+            ) if strip is not None else "none"
+            lines.append(
+                f"Window: visible={self.isVisible()} pos=({self.x()},{self.y()}) size=({self.width()}x{self.height()}) "
+                f"anchor=({int(self.ax)},{int(self.ay)}) on_top={self.on_top} "
+                f"boss_hidden={getattr(self, '_boss_hidden', False)} pet_only_hidden={getattr(self, '_pet_only_hidden', False)} "
+                f"click_through={getattr(self, 'click_through_on', False)} yield_ctrl={getattr(self, 'yield_ctrl_on', True)} "
+                f"yielding={getattr(self, '_yield_on', False)}"
+            )
+            lines.append(f"Strip: {strip_info}")
+            screens = QGuiApplication.screens() or []
+            if screens:
+                sc_bits = []
+                for idx, sc in enumerate(screens):
+                    g = sc.geometry()
+                    sc_bits.append(f"#{idx}:{g.x()},{g.y()} {g.width()}x{g.height()}@{sc.devicePixelRatio():.2f}")
+                lines.append("Screens: " + " | ".join(sc_bits))
 
         log_path = data_path("pet.log")
         if os.path.isfile(log_path):
@@ -4066,11 +4175,13 @@ class Pet(QWidget):
                 pass
         return self.redact_diagnostic_text("\n".join(lines))
 
-    def copy_diagnostic_report(self):
+    def copy_diagnostic_report(self, category="all"):
         """一键复制脱敏诊断报告到剪贴板，方便反馈排障。"""
-        report = self.build_diagnostic_report()
+        report = self.build_diagnostic_report(category=category)
         QApplication.clipboard().setText(report)
-        self.say("已复制脱敏诊断报告（已自动隐藏全部密钥）", 4500)
+        cat_map = dict(ledger.DIAG_CATEGORIES)
+        label = cat_map.get(str(category or "all").lower(), "诊断报告")
+        self.say(f"已复制{label}（已自动隐藏全部密钥）", 4500)
         return report
 
     def run_self_check_gui(self):
@@ -4170,8 +4281,93 @@ class Pet(QWidget):
             pass
 
     # ==================================================================
-    # 快速更新
+    # 升级后「新功能」发现与快速更新
     # ==================================================================
+
+    def _init_whats_new_state(self):
+        """区分全新安装与版本升级：全新安装静默记录版本不弹窗；老用户升级且含新功能时标记待弹卡。"""
+        last_run = str(self.settings.value("last_run_version", "") or "").strip()
+        seen_ver = str(self.settings.value("whats_new_seen_version", "") or "").strip()
+        if not last_run:
+            # 兼容从 v1.1.4 及更早版本升级上来的老用户（旧版未写入 last_run_version，但已有 onboarded_v1 / anchor）
+            is_existing = bool(
+                self.settings.value("onboarded_v1", False, type=bool)
+                or self.settings.value("anchor") is not None
+            )
+            if is_existing and whats_new.version_gt(APP_VERSION, "1.1.4"):
+                last_run = "1.1.4"
+            else:
+                # 首次运行（全新安装）：直接记成当前版本，不弹升级卡也不亮红点
+                self.settings.setValue("last_run_version", APP_VERSION)
+                if not seen_ver:
+                    self.settings.setValue("whats_new_seen_version", APP_VERSION)
+                self._pending_whats_new = None
+                return
+        cnt = whats_new.count_new_items(last_run, APP_VERSION)
+        if cnt > 0:
+            self._pending_whats_new = (last_run, APP_VERSION, cnt)
+            if not seen_ver:
+                self.settings.setValue("whats_new_seen_version", last_run)
+        else:
+            self._pending_whats_new = None
+            if not seen_ver:
+                self.settings.setValue("whats_new_seen_version", APP_VERSION)
+        self.settings.setValue("last_run_version", APP_VERSION)
+
+    def has_unseen_whats_new(self):
+        seen_ver = str(self.settings.value("whats_new_seen_version", "") or "").strip()
+        if not seen_ver:
+            return False
+        return whats_new.has_unseen(seen_ver, APP_VERSION)
+
+    def mark_whats_new_seen(self):
+        self.settings.setValue("whats_new_seen_version", APP_VERSION)
+        self._pending_whats_new = None
+        if getattr(self, "whats_new_card", None) is not None and self.whats_new_card.isVisible():
+            self.whats_new_card.dismiss()
+        self._sync_update_badge()
+
+    def _place_whats_new_card(self):
+        card = getattr(self, "whats_new_card", None)
+        if card is None:
+            return
+        card.anchor_to(self.x() + self.width() / 2, self._head_top() - 4)
+
+    def _maybe_show_whats_new(self, force=False):
+        info = getattr(self, "_pending_whats_new", None)
+        if not info:
+            return False
+        if not force and QGuiApplication.platformName() == "offscreen":
+            return False
+        if (not self.isVisible()
+                or getattr(self, "_boss_hidden", False)
+                or getattr(self, "_pet_only_hidden", False)
+                or self.card.isVisible()
+                or self._is_menu_open()):
+            return False
+        # AI 正在干活时不打扰，只保留设置里的红点
+        if not force and self.state in WORK_STATES:
+            return False
+        _last_ver, cur_ver, count = info
+        self._pending_whats_new = None
+        if self.bubble.isVisible():
+            self.bubble.dismiss()
+        self.whats_new_card.show_upgrade(count, version=cur_ver, timeout_ms=30000)
+        self._place_whats_new_card()
+        return True
+
+    def open_whats_new_settings(self):
+        self.mark_whats_new_seen()
+        from .panel import UsagePanel
+        if self.panel is None:
+            self.panel = UsagePanel(self.usage, self)
+        self.panel.show_settings(section="news")
+        self.panel.show_near(self.frameGeometry())
+        self._sync_update_badge()
+
+    def _on_whats_new_dismissed(self):
+        # 仅收起头顶卡片，设置页「新功能」红点仍保留直到用户打开查看
+        pass
 
     def _set_update_ui(self, text, busy=False):
         self._update_status_text = text
@@ -4182,8 +4378,9 @@ class Pet(QWidget):
         avail = self._available_update
         has_upd = bool(avail and avail.get("has_update"))
         tag = (avail.get("tag") or f"v{avail.get('latest', '')}") if has_upd else ""
+        has_news = self.has_unseen_whats_new()
         if self.panel is not None and hasattr(self.panel, "set_update_badge"):
-            self.panel.set_update_badge(has_upd, tag)
+            self.panel.set_update_badge(has_upd, tag, has_news=has_news)
             if hasattr(self.panel, "settings_page"):
                 self.panel.settings_page.refresh()
 
@@ -4338,10 +4535,75 @@ class Pet(QWidget):
         self._set_update_ui(err, busy=False)
         self.say(err, 6000)
 
+    def _apply_input_passthrough(self):
+        want = bool(getattr(self, "click_through_on", False) or getattr(self, "_yield_on", False))
+        prev = bool(getattr(self, "_effective_passthrough", False))
+        self._effective_passthrough = want
+        if want != prev:
+            was_vis = self.isVisible()
+            self.setAttribute(Qt.WA_TransparentForMouseEvents, want)
+            self.setWindowFlag(Qt.WindowTransparentForInput, want)
+            if was_vis:
+                self.show()
+                if self.on_top:
+                    self.raise_()
+        # 临时让开时半透明提示用户「可以放心点背后」；常驻穿透或正常状态恢复不透明
+        target_opacity = 0.28 if (getattr(self, "_yield_on", False) and not getattr(self, "click_through_on", False)) else 1.0
+        if abs(self.windowOpacity() - target_opacity) > 0.01:
+            self.setWindowOpacity(target_opacity)
+
+    def _sync_yield_hover(self, position=None, modifier_only=None):
+        """悬停按 Ctrl（macOS 为 ⌥）临时半透明穿透让开；松开键仍保持，鼠标移出桌宠即恢复。"""
+        if (not getattr(self, "yield_ctrl_on", True)
+                or getattr(self, "click_through_on", False)
+                or not self.isVisible()
+                or getattr(self, "_dragging", False)
+                or self._is_menu_open()):
+            if getattr(self, "_yield_on", False):
+                self._yield_on = False
+                self._apply_input_passthrough()
+            return False
+        pos = position if position is not None else QCursor.pos()
+        over = self.frameGeometry().contains(pos)
+        only_mod = is_yield_modifier_only() if modifier_only is None else bool(modifier_only)
+        cur = bool(getattr(self, "_yield_on", False))
+        nxt = yield_next(cur, over, only_mod)
+        if nxt != cur:
+            if nxt:
+                self._cancel_drag(restore_state=False)
+                if self.hud.isVisible():
+                    self.hud.hide()
+            self._yield_on = nxt
+            self._apply_input_passthrough()
+        return nxt
+
+    def set_yield_ctrl(self, enabled):
+        want = bool(enabled)
+        self.yield_ctrl_on = want
+        self.settings.setValue("yield_ctrl_on", want)
+        if not want and getattr(self, "_yield_on", False):
+            self._yield_on = False
+            self._apply_input_passthrough()
+        if self.panel is not None and self.panel.isVisible():
+            self.panel.refresh()
+        return want
+
+    def set_peak_hours_bar_on(self, enabled):
+        want = bool(enabled)
+        self.peak_hours_bar_on = want
+        self.settings.setValue("peak_hours_bar_on", want)
+        if self.panel is not None and self.panel.isVisible():
+            if hasattr(self.panel, "providers_page"):
+                self.panel.providers_page._sig = None
+            self.panel.refresh()
+        return want
+
     def apply_on_top(self):
         was_vis = self.isVisible()
+        want_pass = bool(getattr(self, "click_through_on", False) or getattr(self, "_yield_on", False))
+        self._effective_passthrough = want_pass
         self.setWindowFlag(Qt.WindowStaysOnTopHint, self.on_top)
-        self.setWindowFlag(Qt.WindowTransparentForInput, bool(getattr(self, "click_through_on", False)))
+        self.setWindowFlag(Qt.WindowTransparentForInput, want_pass)
         if was_vis:
             self.show()
         self.hud.setWindowFlag(Qt.WindowStaysOnTopHint, self.on_top)
@@ -4355,13 +4617,8 @@ class Pet(QWidget):
         if want:
             self._cancel_drag()
         self.click_through_on = want
-        was_vis = self.isVisible()
-        self.setAttribute(Qt.WA_TransparentForMouseEvents, want)
-        self.setWindowFlag(Qt.WindowTransparentForInput, want)
-        if was_vis:
-            self.show()
-            if self.on_top:
-                self.raise_()
+        self._yield_on = False
+        self._apply_input_passthrough()
         if want and self.hud.isVisible():
             self.hud.hide()
         hint = f"（托盘或按 {self.click_through_key} 关闭）" if self.click_through_key else "（在托盘菜单可关闭）"
@@ -4912,6 +5169,8 @@ class Pet(QWidget):
         self.pet_hide_key = str(self.settings.value("hotkey_pet_hide", self.pet_hide_key) or "")
         self.theme_key = str(self.settings.value("hotkey_theme", self.theme_key) or "")
         self.click_through_key = str(self.settings.value("hotkey_click_through", self.click_through_key) or "")
+        self.yield_ctrl_on = self.settings.value("yield_ctrl_on", True, type=bool)
+        self.peak_hours_bar_on = self.settings.value("peak_hours_bar_on", True, type=bool)
         self._apply_hotkeys()
         if self.panel is not None:
             self.panel.refresh()
@@ -4939,6 +5198,8 @@ class Pet(QWidget):
         self.settings.sync()
         self._drop_cards()
         self.bubble.dismiss()
+        if getattr(self, "whats_new_card", None) is not None:
+            self.whats_new_card.dismiss()
         self.hud.hide()
         if getattr(self, "mini_pill", None) is not None:
             self.mini_pill.hide()

@@ -413,6 +413,7 @@ class CodexMonitor(QObject):
         self._quota_thread = None
         self._quota_transport = None
         self.quota_refreshing = False
+        self.wsl_note = ''
         self._thread = None
         self._reset = False
         self.error = ''
@@ -471,31 +472,59 @@ class CodexMonitor(QObject):
             self.quota_changed.emit()
 
     def _fetch_quota(self):
-        from .codex_rpc import CodexTransport
-        transport = CodexTransport(lambda *_: None)
-        self._quota_transport = transport
+        from .codex_rpc import CodexTransport, find_wsl_codex
         self.quota_refreshing = True
         if not self._stop.is_set():
             self.status_changed.emit()
+        local_err = None
         try:
-            if self._stop.is_set():
-                return False
-            raw = transport.read_rate_limits(str(Path.home()))
-            q = normalize_limits(raw, time.time(), source='codex_account', previous=self.quota)
-            if not q:
-                raise RuntimeError('账户没有返回 Codex 的窗口额度；请确认使用 ChatGPT 登录 Codex。')
+            transport = CodexTransport(lambda *_: None)
+            self._quota_transport = transport
+            try:
+                if self._stop.is_set():
+                    return False
+                raw = transport.read_rate_limits(str(Path.home()))
+                q = normalize_limits(raw, time.time(), source='codex_account', previous=self.quota)
+                if not q:
+                    raise RuntimeError('账户没有返回 Codex 的窗口额度；请确认使用 ChatGPT 登录 Codex。')
+                if not self._stop.is_set():
+                    self._accept_quota(q)
+                    self.quota_error = ''
+                    self.wsl_note = ''
+                return True
+            except Exception as err:
+                local_err = err
+            finally:
+                transport.close(async_wait=True)
+                self._quota_transport = None
+
+            # Windows 端本机 Codex 查不到时，若 WSL 已运行且装有 Codex，自动兜底查询
             if not self._stop.is_set():
-                self._accept_quota(q)
-                self.quota_error = ''
-            return True
-        except Exception as err:
-            self.quota_error = f'Codex 额度查询失败：{err}'
+                wsl_target = find_wsl_codex()
+                if wsl_target:
+                    wsl_transport = CodexTransport(lambda *_: None)
+                    self._quota_transport = wsl_transport
+                    try:
+                        raw = wsl_transport.read_rate_limits(str(Path.home()), wsl_target=wsl_target)
+                        q = normalize_limits(raw, time.time(), source='codex_wsl', previous=self.quota)
+                        if q:
+                            if not self._stop.is_set():
+                                self._accept_quota(q)
+                                self.quota_error = ''
+                                self.wsl_note = f'WSL ({wsl_target[0]})'
+                            return True
+                    except Exception as wsl_err:
+                        self.wsl_note = f'WSL ({wsl_target[0]}) 查询失败：{wsl_err}'
+                    finally:
+                        wsl_transport.close(async_wait=True)
+                        self._quota_transport = None
+
+            self.quota_error = f'Codex 额度查询失败：{local_err}'
             return False
         finally:
-            transport.close()
-            self._quota_transport = None
             self.quota_refreshing = False
-            self.status_changed.emit()
+            if not self._stop.is_set():
+                self.status_changed.emit()
 
     def _quota_loop(self):
         delay, last_attempt = 0., 0.
@@ -581,7 +610,8 @@ class CodexMonitor(QObject):
 
     def quota_status(self):
         q = self.quota or {}
-        source = '账户额度' if q.get('source') == 'codex_account' else '本机记录'
+        src = q.get('source')
+        source = 'WSL 账户额度' if src == 'codex_wsl' else ('账户额度' if src == 'codex_account' else '本机记录')
         observed = f"{source} · {fmt_ago(q.get('fetched_at'))}更新" if q else '尚未获取额度'
         if self.quota_refreshing:
             return '正在查询额度… · ' + observed

@@ -15,13 +15,13 @@ import tempfile
 import threading
 import time
 
-from PySide6.QtCore import (QAbstractAnimation, QEasingCurve, QEvent, QObject, QPoint, QRect, QRectF, QSize, Qt,
+from PySide6.QtCore import (QAbstractAnimation, QEasingCurve, QEvent, QObject, QPoint, QPointF, QRect, QRectF, QSize, Qt,
                             QTimer, QUrl, QVariantAnimation, Signal)
 from PySide6.QtGui import (QColor, QDesktopServices, QFont, QGuiApplication, QIcon, QLinearGradient, QPainter,
                            QPainterPath, QPen, QPixmap)
 from PySide6.QtWidgets import (QAbstractItemView, QAbstractSpinBox, QButtonGroup, QCheckBox, QColorDialog, QComboBox,
                                QDoubleSpinBox, QFrame, QGraphicsDropShadowEffect, QGridLayout, QHBoxLayout,
-                               QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox,
+                               QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu, QMessageBox,
                                QPlainTextEdit, QPushButton, QScrollArea, QSizeGrip, QSizePolicy, QSlider, QSpinBox,
                                QStackedWidget, QToolButton, QToolTip, QVBoxLayout, QWidget)
 
@@ -750,6 +750,108 @@ class Bar(QWidget):
         if self.frac > 0:
             p.setBrush(self.color)
             p.drawRoundedRect(QRectF(0, 0, max(r.height(), r.width() * self.frac), r.height()), rad, rad)
+
+
+class PeakHoursBar(QWidget):
+    """24 小时峰谷时段可视化条：红=高峰、绿=空闲半价、高亮竖线=当前北京时间。"""
+
+    def __init__(self, info=None, parent=None):
+        super().__init__(parent)
+        self._info = info or {}
+        self.setFixedHeight(28)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        if self._info.get("note"):
+            self.setToolTip(self._info["note"])
+
+    def set_info(self, info):
+        self._info = info or {}
+        if self._info.get("note"):
+            self.setToolTip(self._info["note"])
+        self.update()
+
+    def paintEvent(self, _e):
+        info = self._info
+        segs = info.get("segments") or ()
+        if not segs:
+            return
+        pal = palette()
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing, True)
+        pad_x = 4.0
+        bar_y = 3.0
+        bar_h = 8.0
+        bar_w = max(10.0, self.width() - pad_x * 2)
+        rect = QRectF(pad_x, bar_y, bar_w, bar_h)
+        rad = bar_h / 2.0
+
+        clip_path = QPainterPath()
+        clip_path.addRoundedRect(rect, rad, rad)
+        p.save()
+        p.setClipPath(clip_path)
+        p.setPen(Qt.NoPen)
+        for start_m, end_m, is_peak in segs:
+            x0 = pad_x + (start_m / 1440.0) * bar_w
+            x1 = pad_x + (end_m / 1440.0) * bar_w
+            col = QColor(*BAD, 215) if is_peak else QColor(*GOOD, 195)
+            p.setBrush(col)
+            p.drawRect(QRectF(x0, bar_y, max(1.0, x1 - x0 + 0.4), bar_h))
+        p.restore()
+
+        # 当前时刻指针线
+        now_frac = max(0.0, min(1.0, float(info.get("now_frac") or 0.0)))
+        nx = pad_x + now_frac * bar_w
+        p.setPen(QPen(QColor(255, 255, 255, 230), 3.0))
+        p.drawLine(QPointF(nx, bar_y - 2.0), QPointF(nx, bar_y + bar_h + 2.0))
+        p.setPen(QPen(QColor(*pal["ink"]), 1.6))
+        p.drawLine(QPointF(nx, bar_y - 2.0), QPointF(nx, bar_y + bar_h + 2.0))
+
+        # 底部关键小时刻度（0 / 9 / 12 / 14 / 18 / 24）
+        ticks = info.get("ticks") or (0, 24)
+        f = p.font()
+        f.setPixelSize(10)
+        p.setFont(f)
+        p.setPen(QColor(*pal["muted"]))
+        for hr in ticks:
+            tx = pad_x + (hr / 24.0) * bar_w
+            lbl = str(hr)
+            if hr == 0:
+                align = Qt.AlignLeft | Qt.AlignVCenter
+                tr = QRectF(tx, bar_y + bar_h + 3.0, 24.0, 14.0)
+            elif hr == 24:
+                align = Qt.AlignRight | Qt.AlignVCenter
+                tr = QRectF(tx - 24.0, bar_y + bar_h + 3.0, 24.0, 14.0)
+            else:
+                align = Qt.AlignHCenter | Qt.AlignVCenter
+                tr = QRectF(tx - 12.0, bar_y + bar_h + 3.0, 24.0, 14.0)
+            p.drawText(tr, align, lbl)
+
+
+def make_peak_hours_widget(rule_id, ts=None):
+    """构造可嵌入额度卡片的峰谷时段小块（含状态、切换倒计时与 24h 色条）。"""
+    from . import peak_hours
+    info = peak_hours.evaluate_peak_hours(rule_id, ts=ts)
+    if not info:
+        return None
+    wrap = QFrame()
+    wrap.setObjectName("row")
+    lay = QVBoxLayout(wrap)
+    lay.setContentsMargins(10, 7, 10, 6)
+    lay.setSpacing(4)
+
+    top = QHBoxLayout()
+    top.setSpacing(6)
+    status_prefix = "🔥 " if info["is_peak"] else "🌿 "
+    st_lbl = make_label(f"{status_prefix}{info['status_text']}", "warn" if info["is_peak"] else "good")
+    top.addWidget(st_lbl)
+    top.addStretch(1)
+    if info.get("next_text"):
+        top.addWidget(make_label(info["next_text"], "tiny"))
+    lay.addLayout(top)
+
+    bar = PeakHoursBar(info)
+    lay.addWidget(bar)
+    wrap.setToolTip(f"{info['name']} · {info['summary']}\n{info['note']}")
+    return wrap
 
 
 class RollLabel(QLabel):
@@ -3682,6 +3784,13 @@ class ProvidersPage(QWidget):
                     b.addWidget(make_label(" · ".join(extra), "tiny", wrap=True))
         if st["windows"] and st.get("age") is not None:
             b.addWidget(make_label(f"{fmt_span(st['age'])}前" if st["age"] >= 60 else "刚刚更新", "tiny"))
+        if getattr(self.pet, "peak_hours_bar_on", True):
+            from . import peak_hours
+            p_rule = peak_hours.detect_peak_rule(st)
+            if p_rule:
+                pw = make_peak_hours_widget(p_rule)
+                if pw is not None:
+                    b.addWidget(pw)
         return box
 
     def _agent_port(self):
@@ -3902,9 +4011,13 @@ class ProvidersPage(QWidget):
         prev_master_vis = self.master_box.isVisible()
         self._sync_drawer_visibility(focused)
 
+        from . import peak_hours as _peak_hours
+        peak_on = bool(getattr(pet, "peak_hours_bar_on", True))
+        has_peak_card = any(_peak_hours.detect_peak_rule(s) for s in shown_states)
+        peak_sig = f"|peak={peak_on}:{int(time.time() // 60)}" if has_peak_card else ""
         sig = repr([(s["id"], s["error"], s["error_text"],
                      [(w.get("balance"), w.get("used"), w.get("detail")) for w in s["windows"]],
-                     int((s.get("age") or 0) // 60)) for s in shown_states]) + "|" + self._focus
+                     int((s.get("age") or 0) // 60)) for s in shown_states]) + "|" + self._focus + peak_sig
         layout_changed = (prev_master_vis != self.master_box.isVisible())
         if sig != self._sig:
             self._sig = sig
@@ -4372,6 +4485,7 @@ class SettingsPage(QWidget):
         ("ai",       "🤖 AI 与审批",  "🤖 AI"),
         ("alerts",   "🔔 提醒与热键", "🔔 提醒"),
         ("system",   "💾 备份与更新", "💾 系统"),
+        ("news",     "✨ 新功能",     "✨ 新功能"),
     )
 
     _PREVIEW_STATES = (
@@ -4396,6 +4510,10 @@ class SettingsPage(QWidget):
         self._claude_connected = False
         self._wide = False
         self._current_section = "look"
+        self._setting_targets = {}
+        self._flash_timer = None
+        self._flash_widget = None
+        self._flash_prev_ss = ""
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -4478,6 +4596,8 @@ class SettingsPage(QWidget):
         self._build_ai_section()
         self._build_alerts_section()
         self._build_system_section()
+        self._build_news_section()
+        self._register_setting_targets()
         self._no_wheel = _NoWheelFilter(self)
         for cls in (QComboBox, QSlider, QAbstractSpinBox):
             for ctrl in self.findChildren(cls):
@@ -4811,11 +4931,18 @@ class SettingsPage(QWidget):
         self.chk_physics = self._toggle_chk("可抛掷", "physics_on", "physics")
         self.chk_click_through = self._chk("鼠标穿透（不拦点击）", lambda on: self._call("set_click_through", on))
         self.chk_click_through.setToolTip("开启后桌宠可见但鼠标点击直接穿透到底层代码/游戏（托盘或快捷键可关闭）")
+        yield_key = "⌥" if sys.platform == "darwin" else "Ctrl"
+        self.chk_yield_ctrl = self._chk(f"悬停按 {yield_key} 临时让开", lambda on: self._call("set_yield_ctrl", on))
+        self.chk_yield_ctrl.setToolTip(
+            f"鼠标停在桌宠身上时轻按一下 {yield_key}，桌宠变半透明并穿透鼠标；"
+            f"松开 {yield_key} 也能正常点背后按钮，鼠标移开桌宠自动恢复"
+        )
         for idx, cb in enumerate((
             self.chk_on_top, self.chk_bubble,
             self.chk_hud, self.chk_walk_art,
             self.chk_wander, self.chk_follow,
             self.chk_physics, self.chk_click_through,
+            self.chk_yield_ctrl,
         )):
             bg.addWidget(cb, idx // 2, idx % 2)
         bb.addLayout(bg)
@@ -4948,8 +5075,14 @@ class SettingsPage(QWidget):
         ag.setVerticalSpacing(6)
         self.chk_codex = self._toggle_chk("跟随 Codex 会话", "codex_on", "codex")
         self.chk_autowake = self._chk("会话自动唤醒桌宠", lambda on: self._call("set_autowake", on))
+        self.chk_peak_hours_bar = self._chk(
+            "峰谷时段条（DeepSeek / GLM）",
+            lambda on: self._call("set_peak_hours_bar_on", on),
+        )
+        self.chk_peak_hours_bar.setToolTip("在 DeepSeek 与智谱 GLM 卡片下方按北京时间展示 24h 红/绿峰谷时段与半价切换倒计时")
         ag.addWidget(self.chk_codex, 0, 0)
         ag.addWidget(self.chk_autowake, 0, 1)
+        ag.addWidget(self.chk_peak_hours_bar, 1, 0, 1, 2)
         cb.addLayout(ag)
 
         self.open_providers_btn = self._btn("管理全部 AI 平台与 API 密钥（总开关）→", self._open_providers_page)
@@ -5233,10 +5366,21 @@ class SettingsPage(QWidget):
         self.self_check_btn.setToolTip("检查素材、Claude Code 连接与本地端口状态")
         self.copy_diag_btn = self._btn("📋 复制诊断", lambda: self._call("copy_diagnostic_report"))
         self.copy_diag_btn.setToolTip("一键复制已脱敏的系统与平台状态诊断信息，方便反馈排障")
+        self.diag_cat_btn = QPushButton("🩺 分类诊断 ▾")
+        self.diag_cat_btn.setObjectName("smallBtn")
+        self.diag_cat_btn.setCursor(Qt.PointingHandCursor)
+        self.diag_cat_btn.setToolTip("按具体故障类型（AI 没反应 / 额度不对 / 显示异常）复制精准脱敏排障报告")
+        diag_menu = QMenu(self.diag_cat_btn)
+        from . import ledger as _ledger
+        for cat_id, cat_label in _ledger.DIAG_CATEGORIES:
+            act = diag_menu.addAction(cat_label)
+            act.triggered.connect(lambda _=False, c=cat_id: self._call("copy_diagnostic_report", c))
+        self.diag_cat_btn.setMenu(diag_menu)
         self.sync_nav_btn = self._btn("⇄ 多设备同步", lambda: self._call("open_devices_page"))
         tool_btns = (
             self.self_check_btn,
             self.copy_diag_btn,
+            self.diag_cat_btn,
             self.sync_nav_btn,
             self._btn("👋 新手引导", lambda: self._call("show_welcome_dialog")),
             self._btn("📂 数据目录", lambda: self._call("open_data_dir")),
@@ -5273,6 +5417,125 @@ class SettingsPage(QWidget):
         lay.addWidget(about_box)
         lay.addStretch(1)
 
+    # ---- 分区 7：新功能 ----
+    def _build_news_section(self):
+        from . import whats_new
+        lay = self._add_section_page("news")
+        rels = whats_new.recent_releases(limit=5, current_version=APP_VERSION)
+        self._news_jump_btns = []
+
+        for idx, rel in enumerate(rels):
+            ver = str(rel.get("version") or "")
+            items = rel.get("items") or ()
+            if idx == 0:
+                box, bl = make_box()
+                hdr = QHBoxLayout()
+                hdr.setSpacing(6)
+                hdr.addWidget(make_label(f"✨ v{ver} 新功能", "h"))
+                hdr.addWidget(make_label("当前版本", "chip"))
+                hdr.addStretch(1)
+                bl.addLayout(hdr)
+                self._populate_news_items(bl, items)
+                lay.addWidget(box)
+            else:
+                first_title = str((items[0] or {}).get("title") or "") if items else ""
+                title = f"v{ver} · {first_title}" if first_title else f"v{ver}"
+                cbox = CollapsibleBox(title, expanded=False)
+                self._populate_news_items(cbox.body_lay, items)
+                lay.addWidget(cbox)
+
+        foot_row = QHBoxLayout()
+        foot_row.setSpacing(6)
+        releases_url = f"https://github.com/{GITHUB_REPO}/releases"
+        foot_row.addWidget(self._btn("📜 更早的更新记录 ›", lambda u=releases_url: QDesktopServices.openUrl(QUrl(u))))
+        foot_row.addStretch(1)
+        lay.addLayout(foot_row)
+        lay.addStretch(1)
+
+    def _populate_news_items(self, parent_lay, items):
+        for item in items:
+            row_card = QFrame()
+            row_card.setObjectName("row")
+            rl = QVBoxLayout(row_card)
+            rl.setContentsMargins(10, 8, 10, 8)
+            rl.setSpacing(4)
+
+            top = QHBoxLayout()
+            top.setSpacing(6)
+            icon = str(item.get("icon") or "✨")
+            title = str(item.get("title") or "")
+            top.addWidget(make_label(f"{icon} {title}", "h"), 1)
+            go = item.get("go")
+            if isinstance(go, (tuple, list)) and len(go) == 2:
+                sec_key, target_key = str(go[0]), str(go[1])
+                btn = self._btn("去设置 ›", lambda s=sec_key, k=target_key: self.jump_to_setting(s, k))
+                top.addWidget(btn)
+                self._news_jump_btns.append((sec_key, target_key, btn))
+            rl.addLayout(top)
+            desc = str(item.get("text") or "")
+            if desc:
+                rl.addWidget(make_label(desc, "tiny", wrap=True))
+            parent_lay.addWidget(row_card)
+
+    def _register_setting_targets(self):
+        self._setting_targets = {
+            "yield_ctrl": getattr(self, "chk_yield_ctrl", None),
+            "peak_hours_bar": getattr(self, "chk_peak_hours_bar", None),
+            "codex_toggle": getattr(self, "chk_codex", None),
+            "copy_diag": getattr(self, "copy_diag_btn", None),
+            "ai_mode": getattr(self, "ai_mode_full_btn", None),
+            "skin_grid": getattr(self, "skin_cb", None),
+            "strip_order": getattr(self, "strip_order_list", None),
+            "webhook": getattr(self, "chk_webhook", None),
+        }
+
+    def jump_to_setting(self, section_key, target_key=""):
+        """从「新功能」条目直达对应设置分区，滚动定位并闪烁高亮目标开关。"""
+        ai_on = bool(getattr(self.pet, "ai_mode_on", True))
+        if not ai_on and section_key in ("strip", "ai"):
+            section_key = "wellness"
+            target_key = "ai_mode"
+        self.select_section(section_key)
+        widget = self._setting_targets.get(target_key)
+        if widget is None:
+            return
+        QTimer.singleShot(0, lambda w=widget: self._scroll_and_flash(w))
+
+    def _scroll_and_flash(self, widget):
+        if widget is None:
+            return
+        try:
+            self.content_scroll.ensureWidgetVisible(widget, 24, 56)
+        except Exception:
+            pass
+        self._clear_flash()
+        ap = accent_palette(dark=is_dark_theme(get_theme()), color=get_accent_color())
+        sr, sg, sb = ap["solid"]
+        self._flash_widget = widget
+        self._flash_prev_ss = widget.styleSheet()
+        flash_ss = (
+            f"background: rgba({sr}, {sg}, {sb}, 44); "
+            f"border: 1.5px solid rgb({sr}, {sg}, {sb}); border-radius: 7px;"
+        )
+        widget.setStyleSheet((self._flash_prev_ss + "\n" + flash_ss) if self._flash_prev_ss else flash_ss)
+        if self._flash_timer is None:
+            self._flash_timer = QTimer(self)
+            self._flash_timer.setSingleShot(True)
+            self._flash_timer.timeout.connect(self._clear_flash)
+        self._flash_timer.start(1600)
+
+    def _clear_flash(self):
+        if self._flash_timer is not None and self._flash_timer.isActive():
+            self._flash_timer.stop()
+        w = self._flash_widget
+        self._flash_widget = None
+        if w is not None:
+            try:
+                w.setStyleSheet(self._flash_prev_ss)
+            except RuntimeError:
+                pass
+        self._flash_prev_ss = ""
+
     def select_section(self, key):
         if key not in self._section_index:
             return
@@ -5282,8 +5545,20 @@ class SettingsPage(QWidget):
             b.setChecked(k == key)
         for k, b in self._side_btns.items():
             b.setChecked(k == key)
+        if key == "news":
+            self._call("mark_whats_new_seen")
+            self._sync_news_badge(False)
         self.content_scroll.verticalScrollBar().setValue(0)
         self.content_scroll.sync_width()
+
+    def _sync_news_badge(self, unseen):
+        has_dot = bool(unseen)
+        pb = self._pill_btns.get("news")
+        if pb is not None:
+            self._set_text(pb, "✨ 新功能•" if has_dot else "✨ 新功能")
+        sb = self._side_btns.get("news")
+        if sb is not None:
+            self._set_text(sb, "✨ 新功能•" if has_dot else "✨ 新功能")
 
     def set_wide(self, wide):
         w = bool(wide)
@@ -5682,6 +5957,7 @@ class SettingsPage(QWidget):
         focus_left = left_fn() if (focus_on and callable(left_fn)) else ""
         sync_running = bool(getattr(pet, "sync", None) and pet.sync.running)
 
+        news_unseen = bool(getattr(pet, "has_unseen_whats_new", lambda: False)()) if callable(getattr(pet, "has_unseen_whats_new", None)) else False
         snap = (
             t, acc, op, self._wide, self._current_section,
             getattr(pet, "scale", 0.7), bool(getattr(pet, "pixel_sharp", True)),
@@ -5692,6 +5968,8 @@ class SettingsPage(QWidget):
             bool(getattr(pet, "privacy", False)), bool(getattr(pet, "ai_mode_on", True)),
             bool(getattr(pet, "wander_on", True)), bool(getattr(pet, "follow_on", False)),
             bool(getattr(pet, "physics_on", True)), bool(getattr(pet, "click_through_on", False)),
+            bool(getattr(pet, "yield_ctrl_on", True)), bool(getattr(pet, "peak_hours_bar_on", True)),
+            news_unseen,
             bool(getattr(pet, "quota_alerts_on", True)), bool(getattr(pet, "ambient_on", True)),
             bool(getattr(pet, "sit_reminder_on", True)), bool(getattr(pet, "sound_on", False)),
             bool(getattr(pet, "toast_on", False)), bool(getattr(pet, "webhook_on", False)),
@@ -5864,6 +6142,9 @@ class SettingsPage(QWidget):
         self._sync_chk(self.chk_follow, getattr(pet, "follow_on", False))
         self._sync_chk(self.chk_physics, getattr(pet, "physics_on", True))
         self._sync_chk(self.chk_click_through, getattr(pet, "click_through_on", False))
+        self._sync_chk(self.chk_yield_ctrl, getattr(pet, "yield_ctrl_on", True))
+        self._sync_chk(self.chk_peak_hours_bar, getattr(pet, "peak_hours_bar_on", True))
+        self._sync_news_badge(news_unseen)
         self._sync_chk(self.chk_qalert, getattr(pet, "quota_alerts_on", True))
         self._sync_chk(self.chk_ambient, getattr(pet, "ambient_on", True))
         sit_on = bool(w.prefs["sit_enabled"]) if w is not None else bool(getattr(pet, "sit_reminder_on", True))
@@ -6340,12 +6621,17 @@ class UsagePanel(QWidget):
         for sc in self._scroll_areas:
             sc.sync_width()
 
-    def set_update_badge(self, has_update, tag=""):
-        self.settings_button.setText("⚙•" if has_update else "⚙")
-        self.settings_button.setToolTip(
-            f"发现新版本 {tag} · 点击查看并更新" if (has_update and tag) else "设置与更新"
-        )
-        self.settings_button.setProperty("hasUpdate", bool(has_update))
+    def set_update_badge(self, has_update, tag="", has_news=False):
+        show_dot = bool(has_update or has_news)
+        self.settings_button.setText("⚙•" if show_dot else "⚙")
+        if has_update and tag:
+            tip = f"发现新版本 {tag} · 点击查看并更新"
+        elif has_news:
+            tip = "有未读新功能亮点 · 点击查看"
+        else:
+            tip = "设置与更新"
+        self.settings_button.setToolTip(tip)
+        self.settings_button.setProperty("hasUpdate", show_dot)
         self.settings_button.style().unpolish(self.settings_button)
         self.settings_button.style().polish(self.settings_button)
 
@@ -6694,8 +6980,10 @@ class UsagePanel(QWidget):
         # 管理页首卡已有「AI 平台总开关」标题，单来源页顶部来源栏已高亮，均无需重复标题
         self._show_extra('providers', show_title=False)
 
-    def show_settings(self):
+    def show_settings(self, section=None):
         self._provider_pid = ""
+        if section and hasattr(self, "settings_page"):
+            self.settings_page.select_section(section)
         self._show_extra('settings')
 
     def show_tab(self, idx):

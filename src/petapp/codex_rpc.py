@@ -11,10 +11,101 @@ from pathlib import Path
 import shutil
 import subprocess
 import threading
+import time
 
 import psutil
 
 from . import __version__
+
+WSL_CACHE_TTL = 600.0
+_WSL_CACHE_LOCK = threading.Lock()
+_WSL_CACHE = {"at": 0.0, "distro": "", "bin": ""}
+
+
+def clear_wsl_cache():
+    """清空 WSL Codex 路径缓存（用于测试或手动重试）。"""
+    with _WSL_CACHE_LOCK:
+        _WSL_CACHE.update({"at": 0.0, "distro": "", "bin": ""})
+
+
+def _decode_wsl_output(raw):
+    """兼容 wsl.exe 的 UTF-16LE 与 UTF-8 输出。"""
+    if isinstance(raw, str):
+        return raw.lstrip("\ufeff")
+    if not raw:
+        return ""
+    if b"\x00" in raw:
+        try:
+            return raw.decode("utf-16-le", errors="replace").lstrip("\ufeff")
+        except Exception:
+            pass
+    return raw.decode("utf-8", errors="replace").lstrip("\ufeff")
+
+
+def wsl_running_distros(runner=None, *, is_win=None):
+    """返回当前已在运行中的 WSL 发行版列表（绝不冷启动已停止的 WSL）。"""
+    win = (os.name == "nt") if is_win is None else bool(is_win)
+    if not win:
+        return []
+    run = runner or subprocess.run
+    kwargs = {"capture_output": True, "timeout": 3}
+    if os.name == "nt":
+        kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+    try:
+        res = run(["wsl.exe", "--list", "--running", "--quiet"], **kwargs)
+    except Exception:
+        return []
+    if getattr(res, "returncode", 1) != 0:
+        return []
+    text = _decode_wsl_output(getattr(res, "stdout", b""))
+    distros = []
+    for line in text.splitlines():
+        name = line.strip().strip("\x00").strip()
+        if not name:
+            continue
+        if name.lower().startswith("docker-desktop"):
+            continue
+        distros.append(name)
+    return distros
+
+
+def find_wsl_codex(runner=None, *, now=None, is_win=None):
+    """若 WSL 正在运行且其中装有 codex，返回 (distro, codex_path)，否则返回 None。"""
+    distros = wsl_running_distros(runner=runner, is_win=is_win)
+    if not distros:
+        return None
+    ts = time.monotonic() if now is None else float(now)
+    with _WSL_CACHE_LOCK:
+        if (_WSL_CACHE["distro"] in distros and _WSL_CACHE["bin"]
+                and (ts - _WSL_CACHE["at"]) < WSL_CACHE_TTL):
+            return _WSL_CACHE["distro"], _WSL_CACHE["bin"]
+
+    run = runner or subprocess.run
+    probe = (
+        'command -v codex 2>/dev/null || '
+        'for p in "$HOME/.local/bin/codex" "$HOME/.npm-global/bin/codex" '
+        '"$HOME/.nvm/versions/node"/*/bin/codex /usr/local/bin/codex /usr/bin/codex; do '
+        '[ -x "$p" ] && echo "$p" && exit 0; done'
+    )
+    kwargs = {"capture_output": True, "timeout": 5}
+    if os.name == "nt":
+        kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+
+    for distro in distros:
+        try:
+            res = run(["wsl.exe", "-d", distro, "--", "sh", "-lc", probe], **kwargs)
+        except Exception:
+            continue
+        if getattr(res, "returncode", 1) != 0:
+            continue
+        out = _decode_wsl_output(getattr(res, "stdout", b""))
+        for line in out.splitlines():
+            path = line.strip()
+            if path.startswith("/") and " " not in path:
+                with _WSL_CACHE_LOCK:
+                    _WSL_CACHE.update({"at": ts, "distro": distro, "bin": path})
+                return distro, path
+    return None
 
 
 def cli_path(provider):
@@ -44,15 +135,44 @@ def cli_path(provider):
 def process_options(cwd):
     env = dict(os.environ)
     env.pop('CLAUDECODE', None)
-    return dict(cwd=cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+    opts = dict(env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE, text=True, encoding='utf-8', errors='replace',
                 bufsize=1, creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0)
+    if cwd is not None:
+        opts['cwd'] = cwd
+    return opts
 
 
-def stop_process(proc):
-    """Stop this transport and only its descendants, never other assistant apps."""
+def stop_process(proc, *, grace_s=4.0, async_wait=False):
+    """Stop this transport and only its descendants, never other assistant apps.
+
+    先关闭 stdin 让 codex app-server 自行收尾退出，避免强杀进程树撞上其后台
+    拉起的 git 导致 Windows 间歇弹出 git.exe 0xc0000142 错误窗；超时再兜底强杀。
+    """
     if proc is None or proc.poll() is not None:
-        return
+        return True
+    if async_wait:
+        threading.Thread(
+            target=stop_process,
+            args=(proc,),
+            kwargs={"grace_s": grace_s, "async_wait": False},
+            daemon=True,
+            name="codex-graceful-stop",
+        ).start()
+        return True
+    stdin = getattr(proc, "stdin", None)
+    if stdin is not None:
+        try:
+            stdin.close()
+        except Exception:
+            pass
+    if grace_s and grace_s > 0:
+        try:
+            proc.wait(timeout=float(grace_s))
+            return True
+        except Exception:
+            if proc.poll() is not None:
+                return True
     try:
         parent = psutil.Process(proc.pid)
         children = parent.children(recursive=True)
@@ -65,7 +185,11 @@ def stop_process(proc):
             try: child.kill()
             except psutil.Error: pass
     except psutil.Error:
-        pass
+        try:
+            proc.kill()
+        except Exception:
+            pass
+    return False
 
 
 class CodexTransport:
@@ -111,16 +235,22 @@ class CodexTransport:
             with self._lock:
                 self._pending.pop(rid, None)
 
-    def _connect(self, cwd, *, quota_only=False):
+    def _connect(self, cwd, *, quota_only=False, wsl_target=None):
         with self._lock:
             if self._closed:
                 raise RuntimeError('Codex 连接已关闭。')
             if self.process and self.process.poll() is None:
                 return
-        command = [cli_path('codex')]
+        if wsl_target:
+            distro, codex_bin = wsl_target
+            command = ['wsl.exe', '-d', distro, '--', codex_bin]
+            popen_cwd = None
+        else:
+            command = [cli_path('codex')]
+            popen_cwd = cwd
         if quota_only:
             command += ['-c', 'notify=[]']
-        proc = subprocess.Popen(command + ['app-server'], **process_options(cwd))
+        proc = subprocess.Popen(command + ['app-server'], **process_options(popen_cwd))
         with self._lock:
             if self._closed:
                 stop_process(proc)
@@ -133,9 +263,12 @@ class CodexTransport:
         self._write({'method':'initialized','params':{}})
         self.thread_id = ''
 
-    def read_rate_limits(self, cwd):
+    def read_rate_limits(self, cwd, *, wsl_target=None):
         """Only account reads: no conversation, model turn, or completion toast."""
-        self._connect(cwd, quota_only=True)
+        if wsl_target:
+            self._connect(cwd, quota_only=True, wsl_target=wsl_target)
+        else:
+            self._connect(cwd, quota_only=True)
         return self.rpc('account/rateLimits/read', {}, timeout=20)
 
     def _read(self, proc):
@@ -169,7 +302,7 @@ class CodexTransport:
         if 'id' in obj:
             self._write({'id': obj['id'], 'error': {'code': -32601, 'message': 'quota-only client'}})
 
-    def close(self):
+    def close(self, async_wait=False):
         self._closed = True
         self._cancel.set()
-        stop_process(self.process)
+        stop_process(self.process, async_wait=async_wait)

@@ -27,7 +27,7 @@ from urllib.parse import parse_qsl, urlparse
 
 from PySide6.QtCore import QObject, Signal
 
-from . import winutil
+from . import ledger, winutil
 
 DEFAULT_PORT = 47828
 PORT_TRIES = 6
@@ -183,6 +183,8 @@ class _Handler(BaseHTTPRequestHandler):
             data = self._read_body()
             self._reply({"ok": True})
             if data:
+                ledger.record("hook", src="statusline", ev="statusline",
+                              sid=data.get("session_id") or "", result="received")
                 BRIDGE.statusline.emit(data)
             return
 
@@ -200,9 +202,12 @@ class _Handler(BaseHTTPRequestHandler):
             if not data:
                 self._reply({"ok": False, "error": "empty agent event"}, 400)
                 return
+            agent_id = str(data.get("agent") or "custom_agent")
+            st_val = str(data.get("state") or "working")
+            ledger.record("hook", src="agent", ev=st_val, tool=agent_id,
+                          sid=data.get("session_id") or "", result="received")
             BRIDGE.agent_event.emit(data)
-            self._reply({"ok": True, "agent": str(data.get("agent") or "custom_agent"),
-                         "state": str(data.get("state") or "working")})
+            self._reply({"ok": True, "agent": agent_id, "state": st_val})
             return
 
         if path.startswith("/e/"):
@@ -228,6 +233,10 @@ class _Handler(BaseHTTPRequestHandler):
                                 _KNOWN_SESSIONS.add(sid)
                     if need_chain:
                         data["_pids"] = self._chain()
+            ev_label = data.get("hook_event_name") or name
+            tool_label = data.get("tool_name") or ""
+            ledger.record("hook", src="claude", ev=ev_label, tool=tool_label,
+                          sid=sid or "", result="received")
             if name == "hook":
                 BRIDGE.hook.emit(data)
             else:
@@ -241,8 +250,16 @@ class _Handler(BaseHTTPRequestHandler):
         data = self._read_body()
         timeout = float(STATUS.get("approval_timeout") or 0)
         if not data or not STATUS.get("approvals_on") or timeout <= 0:
+            ledger.record("hook", src="permission", ev="PermissionRequest",
+                          tool=(data or {}).get("tool_name") or "",
+                          sid=(data or {}).get("session_id") or "",
+                          result="dropped", detail="approvals_off")
             self._reply_empty()             # 不在桌宠上审批：什么都不回，照常在窗口里问你
             return
+        ledger.record("hook", src="permission", ev="PermissionRequest",
+                      tool=data.get("tool_name") or "",
+                      sid=data.get("session_id") or "",
+                      result="received")
         data["_pids"] = self._chain()
         rid, item = PENDING.open()
         BRIDGE.permission.emit(rid, data)

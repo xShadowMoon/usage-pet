@@ -9,7 +9,7 @@ import sys
 import time
 
 APP_NAME = "Usage Pet"
-APP_VERSION = "1.1.4"
+APP_VERSION = "1.1.5"
 GITHUB_REPO = "xShadowMoon/usage-pet"
 
 if getattr(sys, "frozen", False):
