@@ -63,6 +63,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: usage-pet-macos
+          retention-days: 3
           path: |
             dist/out/usage-pet-*-macos.zip
             dist/out/usage-pet-*-macos.zip.sha256
