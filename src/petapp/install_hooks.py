@@ -261,6 +261,12 @@ def hooks_status(project=False, path=None):
                     count += 1
     text = json.dumps(hooks, ensure_ascii=False)
     matches = bool(count) and (notify in text or notify.replace("\\", "\\\\") in text)
+    sl = data.get("statusLine")
+    if matches and is_our_entry(sl):
+        cli_now = bundled_exe("usage-pet-cli.exe")
+        sl_cmd = str((sl or {}).get("command") or "")
+        if cli_now and "claude-pet-cli.exe" in sl_cmd.lower():
+            matches = False
     res = {
         "installed": count > 0,
         "count": count,

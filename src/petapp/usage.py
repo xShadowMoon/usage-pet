@@ -1058,6 +1058,15 @@ class UsageHub(QObject):
     # ---------------- 生命周期 ----------------
 
     def start(self):
+        alive = [t for t in self._threads if t.is_alive()]
+        if alive and not self._stop:
+            self._threads = alive
+            return
+        self._stop = False
+        self._qdue = 0.0
+        self._qwake.clear()
+        self._swake.clear()
+        self._threads = []
         for target in (self._scan_loop, self._quota_loop):
             t = threading.Thread(target=target, daemon=True)
             t.start()
@@ -1067,8 +1076,10 @@ class UsageHub(QObject):
         self._stop = True
         self._qwake.set()
         self._swake.set()
-        if self._threads:
-            self._threads[0].join(timeout=3)
+        for t in list(self._threads):
+            if t.is_alive():
+                t.join(timeout=2)
+        self._threads = []
 
     def refresh_quota(self, force=False):
         now = time.time()
@@ -1137,9 +1148,20 @@ class UsageHub(QObject):
             if used is None:
                 continue
             w = wins.setdefault(key, {"key": key, "label": WINDOW_LABELS[key]})
-            w["used"] = float(used)
-            if src.get("resets_at"):
-                w["resets_at"] = float(src["resets_at"])
+            w["used"] = max(0.0, min(100.0, float(used)))
+            raw_reset = src.get("resets_at")
+            if raw_reset:
+                if isinstance(raw_reset, (int, float)):
+                    ts = float(raw_reset)
+                    w["resets_at"] = ts / 1000.0 if ts > 2e10 else ts
+                else:
+                    try:
+                        ts = float(raw_reset)
+                        w["resets_at"] = ts / 1000.0 if ts > 2e10 else ts
+                    except (TypeError, ValueError):
+                        parsed = parse_iso(str(raw_reset))
+                        if parsed:
+                            w["resets_at"] = parsed
             changed = True
         if not changed:
             return
@@ -1147,10 +1169,20 @@ class UsageHub(QObject):
         snap["windows"] = sorted(wins.values(), key=lambda w: order.index(w["key"]) if w["key"] in order else 99)
         snap["fetched_at"] = now
         snap["source"] = "statusline"
+        self.quota_error = ""
+        self.error_kind = ""
+        self._last_fetch = now
         five = wins.get("five_hour")
         if five:
             self.history.append((now, five["used"], five.get("resets_at") or 0))
+        snap["history"] = [list(h) for h in list(self.history)[-60:]]
+        week = wins.get("seven_day")
+        if five or week:
+            self.long_history.add(now, five["used"] if five else None,
+                                  week["used"] if week else None, (week or {}).get("resets_at") or 0)
         self.quota = snap
+        save_json(data_path("quota.json"), snap)
+        self._qdue = max(self._qdue, self._next_due(snap, now=now))
         self._set_window_starts(snap)
         self.quota_changed.emit()
 
@@ -1202,6 +1234,8 @@ class UsageHub(QObject):
                 out["age"] = age
                 reset = out.get("resets_at")
                 if reset and reset < now:
+                    if self.quota_error and (now - reset) > 180:
+                        return None
                     out["used"] = 0.0             # 过了重置时间，旧数字就不算了
                     out["after_reset"] = True
                     out["resets_at"] = None
@@ -1412,6 +1446,11 @@ class UsageHub(QObject):
             self.long_history.add(snap["fetched_at"], five["used"] if five else None,
                                   week["used"] if week else None, (week or {}).get("resets_at") or 0)
         old = self.quota or {}
+        if old.get("source") == "statusline" and (old.get("fetched_at") or 0) > now:
+            # 本次接口请求还在途期间，statusLine 已推来更新的官方实时额度，保留更新的窗口读数不倒退
+            snap["windows"] = old.get("windows") or snap["windows"]
+            snap["fetched_at"] = old["fetched_at"]
+            snap["source"] = "statusline"
         if snap.get("source") != "cli" and old.get("signin_warning"):
             snap["signin_warning"] = old["signin_warning"]   # 接口不报这个，沿用命令行上次说的
         if not snap.get("money") and old.get("money") and snap.get("source") == "cli":

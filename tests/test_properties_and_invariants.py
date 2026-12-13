@@ -776,6 +776,99 @@ class TestSettingsUIAndUpdaterCleanupProperties(unittest.TestCase):
         qs.close()
         qs2.close()
 
+    def test_usage_hub_restart_after_stop_and_statusline_sync(self):
+        """Regression: toggling Pure Pet Mode (stop -> start) must restart UsageHub quota loop and statusline clears errors."""
+        import time as _time
+        from petapp.usage import UsageHub
+
+        calls = {"n": 0}
+        class _FakeFetcher:
+            cli_allowed = False
+            last_cli_at = 0.0
+            def fetch(self):
+                calls["n"] += 1
+                return {
+                    "fetched_at": _time.time(),
+                    "source": "api",
+                    "plan": "max",
+                    "windows": [
+                        {"key": "five_hour", "label": "5 小时", "used": 25.0 + calls["n"], "resets_at": _time.time() + 3600},
+                    ],
+                    "money": [], "extra": {}, "breakdown": [],
+                }
+
+        with tempfile.TemporaryDirectory() as td:
+            with mock.patch("petapp.usage.data_path", side_effect=lambda *p: os.path.join(td, *p)):
+                hub = UsageHub(fetch_quota=True, cli_fallback=False, fetcher=_FakeFetcher())
+                hub.start()
+                deadline = _time.time() + 3.0
+                while calls["n"] < 1 and _time.time() < deadline:
+                    _time.sleep(0.02)
+                self.assertGreaterEqual(calls["n"], 1)
+
+                # Stop (Pure Pet Mode ON) -> Start (AI Mode back ON)
+                hub.stop()
+                before_restart = calls["n"]
+                hub.start()
+                deadline = _time.time() + 3.0
+                while calls["n"] <= before_restart and _time.time() < deadline:
+                    _time.sleep(0.02)
+                self.assertGreater(calls["n"], before_restart, "UsageHub._quota_loop must resume fetching after stop()->start()")
+
+                # Statusline handles ISO string + ms timestamp and clears stale errors
+                hub.quota_error = "429"
+                hub.error_kind = "rate"
+                future_s = _time.time() + 7200
+                hub.update_from_statusline({
+                    "five_hour": {"used_percentage": 42.5, "resets_at": future_s * 1000.0},
+                    "seven_day": {"used_percentage": 18.0, "resets_at": "2030-01-01T00:00:00Z"},
+                })
+                self.assertEqual(hub.quota_error, "")
+                self.assertEqual(hub.error_kind, "")
+                w5 = hub.window("five_hour")
+                w7 = hub.window("seven_day")
+                self.assertAlmostEqual(w5["used"], 42.5, places=1)
+                self.assertLess(abs(w5["resets_at"] - future_s), 2.0)
+                self.assertAlmostEqual(w7["used"], 18.0, places=1)
+                self.assertGreater(w7["resets_at"], future_s)
+
+                # If reset passed >180s ago AND quota_error is set, window() must NOT fake 0% used (100% remaining)
+                hub.quota["windows"][0]["resets_at"] = _time.time() - 300
+                hub.quota_error = "问得太勤被限流了"
+                hub.error_kind = "rate"
+                self.assertIsNone(hub.window("five_hour"))
+                hub.stop()
+
+    def test_statusline_defers_redundant_api_poll_and_detects_stale_cli_path(self):
+        """Regression: fresh statusline push defers background API poll to prevent 429, and hooks_status flags legacy claude-pet-cli.exe."""
+        import time as _time
+        from petapp import install_hooks
+        from petapp.usage import QUOTA_INTERVAL_S, UsageHub
+
+        with tempfile.TemporaryDirectory() as td:
+            with mock.patch("petapp.usage.data_path", side_effect=lambda *p: os.path.join(td, *p)):
+                hub = UsageHub(fetch_quota=True, cli_fallback=False)
+                now = _time.time()
+                hub._qdue = now
+                hub.update_from_statusline({
+                    "five_hour": {"used_percentage": 33.0, "resets_at": now + 3600},
+                })
+                self.assertGreaterEqual(hub._qdue, now + QUOTA_INTERVAL_S - 5)
+
+            # Verify hooks_status flags stale claude-pet-cli.exe in statusLine when usage-pet-cli.exe exists
+            settings_file = os.path.join(td, "settings.json")
+            notify_path = install_hooks.script("claude-pet-notify")
+            with open(settings_file, "w", encoding="utf-8") as fh:
+                json.dump({
+                    "hooks": {"Stop": [{"hooks": [{"type": "command", "command": "cmd", "args": ["/c", "call", notify_path, "hook", "47828"]}]}]},
+                    "statusLine": {"type": "command", "command": '"C:/OldDir/claude-pet-cli.exe" statusline', "padding": 0},
+                }, fh)
+            with mock.patch.object(install_hooks, "bundled_exe", side_effect=lambda n: "C:/NewDir/usage-pet-cli.exe" if n == "usage-pet-cli.exe" else None):
+                install_hooks._HOOKS_STATUS_CACHE.clear()
+                st = install_hooks.hooks_status(path=settings_file)
+                self.assertTrue(st["installed"])
+                self.assertFalse(st["path_matches"], "stale claude-pet-cli.exe statusLine must trigger reconnect/repair")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -407,8 +407,11 @@ class CodexMonitor(QObject):
         self.error = ''
 
     def start(self):
-        if self._thread is not None:
+        if self._thread is not None and self._thread.is_alive() and not self._stop.is_set():
             return
+        self._stop.clear()
+        self._wake.clear()
+        self._quota_wake.clear()
         self._thread = threading.Thread(target=self._loop, daemon=True, name='codex-pet-reader')
         self._thread.start()
         self._quota_thread = threading.Thread(target=self._quota_loop, daemon=True, name='codex-pet-quota')
@@ -420,10 +423,12 @@ class CodexMonitor(QObject):
         self._quota_wake.set()
         if self._quota_transport:
             self._quota_transport.close()
-        if self._thread:
+        if self._thread and self._thread.is_alive():
             self._thread.join(timeout=2)
-        if self._quota_thread:
+        if self._quota_thread and self._quota_thread.is_alive():
             self._quota_thread.join(timeout=2)
+        self._thread = None
+        self._quota_thread = None
 
     def refresh_quota(self, force=False):
         self._wake.set()

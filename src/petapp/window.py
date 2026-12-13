@@ -394,6 +394,8 @@ class Pet(QWidget):
                 pass
         if self.ai_mode_on:
             QTimer.singleShot(350, self.on_codex_quota)
+        if self.ai_mode_on:
+            QTimer.singleShot(1500, self._auto_repair_hooks_path)
         QTimer.singleShot(300, self.on_quota)        # 先用上次存下的额度把血条画出来
         QTimer.singleShot(1800, self.refresh_gemini_local)
 
@@ -3902,6 +3904,22 @@ class Pet(QWidget):
         dlg.exec()
         if self.panel is not None:
             self.panel.refresh()
+
+    def _auto_repair_hooks_path(self):
+        """升级改名或挪动文件夹后，若原本已连接 Claude Code，自动静默把旧路径更新为当前 usage-pet-cli.exe / tools/ 路径。"""
+        if not getattr(self, "ai_mode_on", True):
+            return
+        try:
+            from . import install_hooks
+            st = install_hooks.hooks_status()
+            if st.get("installed") and not st.get("path_matches") and not st.get("error"):
+                install_hooks.install_hooks_api(
+                    port=self.port,
+                    approve=self.approvals_on,
+                    statusline=True,
+                )
+        except Exception:
+            pass
 
     def connect_claude_hooks(self, quiet=False):
         from . import install_hooks

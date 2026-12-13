@@ -2,6 +2,11 @@
 
 All notable changes to **Usage Pet** (formerly Claude Pet) are documented in this file.
 
+## v1.1.3 (2026-12-13)
+- **fix(quota-lifecycle)**: Fixed a critical bug where toggling Pure Pet Mode off and back on left `UsageHub` and `CodexMonitor` background polling threads permanently stopped (`_stop` not reset on `start()`), causing Claude/Codex quotas to freeze on stale values.
+- **fix(statusline-upgrade)**: Detected stale legacy `claude-pet-cli.exe` entries in `~/.claude/settings.json`'s `statusLine` inside `hooks_status()` and added silent startup auto-repair (`Pet._auto_repair_hooks_path()`) so upgrades from `v0.9.x` automatically restore live per-turn Claude Code quota pushing without manual reconnection.
+- **fix(claude-quota-accuracy)**: Hardened `UsageHub.update_from_statusline()` to parse ISO-8601 / millisecond / second `resets_at`, clear stale error states, persist `data/quota.json`, and defer redundant `/api/oauth/usage` polls to reduce HTTP 429 rate limits; prevented in-flight background polls from overwriting fresher `statusLine` readings; stopped `UsageHub.window()` from falsely displaying `100%` remaining indefinitely when a window passed reset during active fetch errors.
+
 ## v1.1.2 (2026-12-09)
 - **fix(wellness-ui)**: Preserved RGBA alpha channel in `ReminderCard.apply_theme()` (`_css_color`) so the snooze button ("15分后再说") renders as frosted translucent glass with crisp white ink under the **Glass Dark** theme instead of opaque white-on-white, and added hover styling.
 - **fix(settings-ui)**: Added `QSpinBox` and `QSpinBox:focus` selectors across all 4 theme stylesheets and the dynamic accent override in `panel.py`, fixing white-on-white integer spinboxes in Dark and Glass Dark themes.
