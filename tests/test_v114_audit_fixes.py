@@ -368,6 +368,17 @@ class TestV114AuditFixes(unittest.TestCase):
             self.assertEqual(seen_agent[0][1:], ["--once"])
             m_pet.assert_not_called()
 
+        # Verify cli_entry.py runs as a standalone top-level script (PyInstaller entrypoint behavior)
+        import subprocess
+        cli_script = os.path.abspath(cli_entry.__file__)
+        proc = subprocess.run(
+            [sys.executable, cli_script, "statusline", "1"],
+            input='{"model":{"display_name":"Claude"},"rate_limits":{"five_hour":{"used_percentage":12}}}',
+            capture_output=True, text=True, encoding="utf-8", timeout=10,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("5h 12%", proc.stdout)
+
     # 15. install_hooks null JSON fields & UTF-16 wake.vbs with Chinese path
     def test_install_hooks_null_fields_and_chinese_wake(self):
         bad_cfg = {"hooks": None, "statusLine": None}

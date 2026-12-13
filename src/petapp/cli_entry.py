@@ -41,9 +41,29 @@ USAGE = """Usage Pet 命令行工具
 """
 
 
+def _parse_reset_ts(raw):
+    if raw is None or isinstance(raw, bool):
+        return 0.0
+    if isinstance(raw, (int, float)):
+        ts = float(raw)
+        return ts / 1000.0 if ts > 2e10 else ts
+    s = str(raw).strip()
+    if not s:
+        return 0.0
+    try:
+        ts = float(s)
+        return ts / 1000.0 if ts > 2e10 else ts
+    except ValueError:
+        pass
+    try:
+        import datetime
+        return datetime.datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return 0.0
+
+
 def run_statusline(argv):
     """与 claude-pet-statusline.py 行为一致的零依赖状态栏实现。"""
-    from .statusline import _parse_reset_ts
     port = 47828
     if argv:
         try:
