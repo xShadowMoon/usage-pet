@@ -15,10 +15,13 @@ FONT_FAMILIES = ["Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Segoe 
 
 RANGE_TITLES = {
     "today": "今日用量",
+    "r1": "今日用量",
     "r7": "近 7 天用量",
     "r30": "近 30 天用量",
     "month": "本月用量",
+    "rmonth": "本月用量",
     "all": "全部历史用量",
+    "rall": "全部历史用量",
 }
 
 
@@ -166,165 +169,174 @@ def render_usage_report_image(uni, theme=None, range_key="r30", pet_name="Hanaki
     img = QImage(width, height, QImage.Format_ARGB32_Premultiplied)
     img.fill(Qt.transparent)
     p = QPainter(img)
-    p.setRenderHint(QPainter.Antialiasing, True)
-    p.setRenderHint(QPainter.TextAntialiasing, True)
+    try:
+        p.setRenderHint(QPainter.Antialiasing, True)
+        p.setRenderHint(QPainter.TextAntialiasing, True)
 
-    # 1. 外层渐变画布
-    bg_grad = QLinearGradient(0, 0, width, height)
-    if t == "dark":
-        bg_grad.setColorAt(0.0, QColor(34, 22, 38))
-        bg_grad.setColorAt(1.0, QColor(20, 16, 26))
-    elif t == "glass_dark":
-        bg_grad.setColorAt(0.0, QColor(22, 34, 58))
-        bg_grad.setColorAt(1.0, QColor(14, 18, 32))
-    elif t == "glass_light":
-        bg_grad.setColorAt(0.0, QColor(232, 242, 255))
-        bg_grad.setColorAt(1.0, QColor(246, 236, 250))
-    else:
-        bg_grad.setColorAt(0.0, QColor(255, 240, 247))
-        bg_grad.setColorAt(1.0, QColor(252, 226, 238))
-    p.fillRect(0, 0, width, height, bg_grad)
+        # 1. 外层渐变画布
+        bg_grad = QLinearGradient(0, 0, width, height)
+        if t == "dark":
+            bg_grad.setColorAt(0.0, QColor(34, 22, 38))
+            bg_grad.setColorAt(1.0, QColor(20, 16, 26))
+        elif t == "glass_dark":
+            bg_grad.setColorAt(0.0, QColor(22, 34, 58))
+            bg_grad.setColorAt(1.0, QColor(14, 18, 32))
+        elif t == "glass_light":
+            bg_grad.setColorAt(0.0, QColor(232, 242, 255))
+            bg_grad.setColorAt(1.0, QColor(246, 236, 250))
+        else:
+            bg_grad.setColorAt(0.0, QColor(255, 240, 247))
+            bg_grad.setColorAt(1.0, QColor(252, 226, 238))
+        p.fillRect(0, 0, width, height, bg_grad)
 
-    # 2. 主卡片容器
-    card_r = QRectF(24, 22, width - 48, height - 44)
-    card_bg = QColor(*pal["card"], 236 if dark else 248)
-    border_c = QColor(*pal["border"], 190)
-    p.setPen(QPen(border_c, 1.5))
-    p.setBrush(card_bg)
-    p.drawRoundedRect(card_r, 18, 18)
+        # 2. 主卡片容器（glass 主题的 card/border/box 为 4 元组，显式截断 [:3] 再附 alpha）
+        card_r = QRectF(24, 22, width - 48, height - 44)
+        card_bg = QColor(*pal["card"][:3], 236 if dark else 248)
+        border_c = QColor(*pal["border"][:3], 190)
+        p.setPen(QPen(border_c, 1.5))
+        p.setBrush(card_bg)
+        p.drawRoundedRect(card_r, 18, 18)
 
-    ink = QColor(*pal["ink"])
-    muted = QColor(*pal["muted"])
-    accent = QColor(*pal["accent"])
-    box_bg = QColor(*pal["box"], 220 if dark else 240)
-    bar_bg = QColor(*pal["bar_bg"])
+        ink = QColor(*pal["ink"][:3])
+        muted = QColor(*pal["muted"][:3])
+        accent = QColor(*pal["accent"][:3])
+        if pal.get("glass") and len(pal["box"]) >= 4:
+            box_bg = QColor(*pal["box"][:4])
+        else:
+            box_bg = QColor(*pal["box"][:3], 220 if dark else 240)
+        bar_bg = QColor(*pal["bar_bg"])
 
-    # 3. 顶部标题与日期周期胶囊
-    x0 = 46
-    y = 48
-    p.setFont(_font(22, bold=True))
-    p.setPen(ink)
-    p.drawText(QRectF(x0, y, 420, 30), Qt.AlignLeft | Qt.AlignVCenter, "Usage Pet · AI 用量报告")
+        # 3. 顶部标题与日期周期胶囊
+        x0 = 46
+        y = 48
+        p.setFont(_font(22, bold=True))
+        p.setPen(ink)
+        p.drawText(QRectF(x0, y, 420, 30), Qt.AlignLeft | Qt.AlignVCenter, "Usage Pet · AI 用量报告")
 
-    pill_text = f"{range_title(range_key)} · {datetime.date.today().isoformat()}"
-    pill_r = QRectF(width - 46 - 210, y + 2, 210, 26)
-    p.setPen(Qt.NoPen)
-    p.setBrush(QColor(accent.red(), accent.green(), accent.blue(), 42))
-    p.drawRoundedRect(pill_r, 13, 13)
-    p.setFont(_font(12, bold=True))
-    p.setPen(accent)
-    p.drawText(pill_r, Qt.AlignCenter, pill_text)
-
-    # 4. 四项核心 KPI 卡片
-    kpis = uni.get("kpis") or {}
-    total_tok = int(kpis.get("tokens") or 0)
-    ch_pct = _pct_val(kpis.get("cache_hit")) if kpis.get("cache_hit") is not None else None
-    kpi_items = (
-        ("总 TOKENS", fmt_tokens(total_tok)),
-        ("估算费用", fmt_money(float(kpis.get("cost") or 0.0))),
-        ("缓存命中率", f"{ch_pct:.1f}%" if ch_pct is not None else "—"),
-        ("活跃 / 连续", f"{int(kpis.get('active_days') or 0)}天 · 连{int(kpis.get('streak') or 0)}天"),
-    )
-    y = 94
-    gap = 12
-    inner_w = width - 92
-    cw = (inner_w - gap * 3) / 4.0
-    for idx, (cap, val) in enumerate(kpi_items):
-        rx = x0 + idx * (cw + gap)
-        kr = QRectF(rx, y, cw, 70)
-        p.setPen(QPen(QColor(border_c.red(), border_c.green(), border_c.blue(), 110), 1))
-        p.setBrush(box_bg)
-        p.drawRoundedRect(kr, 12, 12)
-        p.setFont(_font(20, bold=True))
-        p.setPen(accent if idx == 0 else ink)
-        p.drawText(QRectF(rx + 12, y + 10, cw - 24, 30), Qt.AlignLeft | Qt.AlignVCenter, val)
-        p.setFont(_font(11))
-        p.setPen(muted)
-        p.drawText(QRectF(rx + 12, y + 42, cw - 24, 20), Qt.AlignLeft | Qt.AlignVCenter, cap)
-
-    # 5. 各平台用量占比条（最多展示前 5 个平台）
-    y = 186
-    p.setFont(_font(14, bold=True))
-    p.setPen(ink)
-    p.drawText(QRectF(x0, y, 300, 22), Qt.AlignLeft | Qt.AlignVCenter, "按平台用量分布")
-    y += 28
-
-    secs = list(uni.get("platform_sections") or [])[:5]
-    if not secs:
-        p.setFont(_font(13))
-        p.setPen(muted)
-        p.drawText(QRectF(x0, y + 10, inner_w, 30), Qt.AlignLeft | Qt.AlignVCenter, "当前周期暂无用量记录")
-        y += 140
-    else:
-        from . import brand_icons
-        max_tok = max([int(s.get("tokens") or 0) for s in secs] + [1])
-        for s in secs:
-            name = str(s.get("name") or s.get("id") or "")
-            tok = int(s.get("tokens") or 0)
-            cost = float(s.get("cost") or 0.0)
-            pct = _pct_val(s.get("share") if s.get("share") is not None else s.get("pct"), tok, total_tok)
-            rgb = s.get("rgb") or provider_rgb(s.get("kind") or s.get("id"))
-            bar_c = QColor(*rgb)
-
-            brand_icons.paint_brand_icon(p, s.get("kind") or s.get("id") or "", QRectF(x0, y + 2, 16, 16), name=name)
-            p.setFont(_font(13, bold=True))
-            p.setPen(ink)
-            p.drawText(QRectF(x0 + 22, y, 200, 20), Qt.AlignLeft | Qt.AlignVCenter, name)
-
-            if tok > 0:
-                cost_part = f" · {fmt_money(cost)}" if cost > 0 else ""
-                right_txt = f"{fmt_tokens(tok)}{cost_part} ({pct:.1f}%)"
-            else:
-                right_txt = s.get("note") or "已接入"
-            p.setFont(_font(12))
-            p.setPen(muted)
-            p.drawText(QRectF(x0 + 220, y, inner_w - 220, 20), Qt.AlignRight | Qt.AlignVCenter, right_txt)
-
-            br = QRectF(x0, y + 23, inner_w, 8)
-            p.setPen(Qt.NoPen)
-            p.setBrush(bar_bg)
-            p.drawRoundedRect(br, 4, 4)
-            frac = (tok / max_tok) if tok > 0 else 0.0
-            if frac > 0.005:
-                p.setBrush(bar_c)
-                p.drawRoundedRect(QRectF(x0, y + 23, max(10.0, inner_w * frac), 8), 4, 4)
-            y += 38
-
-    # 6. Top 3 模型胶囊
-    models = list(uni.get("models") or [])[:3]
-    my = height - 104
-    if models:
+        pill_text = f"{range_title(range_key)} · {datetime.date.today().isoformat()}"
+        pill_r = QRectF(width - 46 - 210, y + 2, 210, 26)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(accent.red(), accent.green(), accent.blue(), 42))
+        p.drawRoundedRect(pill_r, 13, 13)
         p.setFont(_font(12, bold=True))
-        p.setPen(muted)
-        p.drawText(QRectF(x0, my - 22, 200, 18), Qt.AlignLeft | Qt.AlignVCenter, "热门模型 TOP 3")
-        mw = (inner_w - 16) / 3.0
-        for idx, m in enumerate(models):
-            mr = QRectF(x0 + idx * (mw + 8), my, mw, 32)
+        p.setPen(accent)
+        p.drawText(pill_r, Qt.AlignCenter, pill_text)
+
+        # 4. 四项核心 KPI 卡片
+        kpis = uni.get("kpis") or {}
+        total_tok = int(kpis.get("tokens") or 0)
+        ch_pct = _pct_val(kpis.get("cache_hit")) if kpis.get("cache_hit") is not None else None
+        kpi_items = (
+            ("总 TOKENS", fmt_tokens(total_tok)),
+            ("估算费用", fmt_money(float(kpis.get("cost") or 0.0))),
+            ("缓存命中率", f"{ch_pct:.1f}%" if ch_pct is not None else "—"),
+            ("活跃 / 连续", f"{int(kpis.get('active_days') or 0)}天 · 连{int(kpis.get('streak') or 0)}天"),
+        )
+        y = 92
+        gap = 12
+        inner_w = width - 92
+        cw = (inner_w - gap * 3) / 4.0
+        for idx, (cap, val) in enumerate(kpi_items):
+            rx = x0 + idx * (cw + gap)
+            kr = QRectF(rx, y, cw, 68)
             p.setPen(QPen(QColor(border_c.red(), border_c.green(), border_c.blue(), 110), 1))
             p.setBrush(box_bg)
-            p.drawRoundedRect(mr, 9, 9)
-            mname = str(m.get("name") or "")
-            if len(mname) > 18:
-                mname = mname[:17] + "…"
-            p.setFont(_font(11, bold=True))
-            p.setPen(ink)
-            p.drawText(QRectF(mr.x() + 10, mr.y(), mw - 72, 32), Qt.AlignLeft | Qt.AlignVCenter, mname)
+            p.drawRoundedRect(kr, 12, 12)
+            p.setFont(_font(20, bold=True))
+            p.setPen(accent if idx == 0 else ink)
+            p.drawText(QRectF(rx + 12, y + 9, cw - 24, 30), Qt.AlignLeft | Qt.AlignVCenter, val)
             p.setFont(_font(11))
-            p.setPen(accent)
-            p.drawText(QRectF(mr.x() + mw - 66, mr.y(), 56, 32), Qt.AlignRight | Qt.AlignVCenter, fmt_tokens(int(m.get("tokens") or 0)))
+            p.setPen(muted)
+            p.drawText(QRectF(rx + 12, y + 41, cw - 24, 20), Qt.AlignLeft | Qt.AlignVCenter, cap)
 
-    # 7. 页脚水印
-    p.setFont(_font(11))
-    p.setPen(muted)
-    p.drawText(
-        QRectF(x0, height - 56, inner_w, 22),
-        Qt.AlignLeft | Qt.AlignVCenter,
-        f"Generated by Usage Pet v{APP_VERSION} · 角色 {pet_name}",
-    )
-    p.drawText(
-        QRectF(x0, height - 56, inner_w, 22),
-        Qt.AlignRight | Qt.AlignVCenter,
-        "github.com/xShadowMoon/usage-pet",
-    )
-    p.end()
+        # 5. 各平台用量占比条（最多展示前 5 个平台）
+        y = 178
+        p.setFont(_font(14, bold=True))
+        p.setPen(ink)
+        p.drawText(QRectF(x0, y, 300, 22), Qt.AlignLeft | Qt.AlignVCenter, "按平台用量分布")
+        y += 26
+
+        secs = list(uni.get("platform_sections") or [])[:5]
+        row_step = 34 if len(secs) >= 5 else 38
+        if not secs:
+            p.setFont(_font(13))
+            p.setPen(muted)
+            p.drawText(QRectF(x0, y + 10, inner_w, 30), Qt.AlignLeft | Qt.AlignVCenter, "当前周期暂无用量记录")
+            y += 140
+        else:
+            from . import brand_icons
+            max_tok = max([int(s.get("tokens") or 0) for s in secs] + [1])
+            for s in secs:
+                name = str(s.get("name") or s.get("id") or "")
+                tok = int(s.get("tokens") or 0)
+                cost = float(s.get("cost") or 0.0)
+                pct = _pct_val(s.get("share") if s.get("share") is not None else s.get("pct"), tok, total_tok)
+                rgb = s.get("rgb") or s.get("color") or provider_rgb(s.get("kind") or s.get("id"))
+                bar_c = QColor(*rgb[:3])
+
+                brand_icons.paint_brand_icon(
+                    p, s.get("kind") or s.get("id") or "", QRectF(x0, y + 2, 16, 16), name=name, dark=dark,
+                )
+                p.setFont(_font(13, bold=True))
+                p.setPen(ink)
+                p.drawText(QRectF(x0 + 22, y, 200, 20), Qt.AlignLeft | Qt.AlignVCenter, name)
+
+                if tok > 0:
+                    cost_part = f" · {fmt_money(cost)}" if cost > 0 else ""
+                    right_txt = f"{fmt_tokens(tok)}{cost_part} ({pct:.1f}%)"
+                else:
+                    right_txt = s.get("note") or "已接入"
+                p.setFont(_font(12))
+                p.setPen(muted)
+                p.drawText(QRectF(x0 + 220, y, inner_w - 220, 20), Qt.AlignRight | Qt.AlignVCenter, right_txt)
+
+                bar_y = y + (21 if row_step <= 34 else 23)
+                br = QRectF(x0, bar_y, inner_w, 8)
+                p.setPen(Qt.NoPen)
+                p.setBrush(bar_bg)
+                p.drawRoundedRect(br, 4, 4)
+                frac = (tok / max_tok) if tok > 0 else 0.0
+                if frac > 0.005:
+                    p.setBrush(bar_c)
+                    p.drawRoundedRect(QRectF(x0, bar_y, max(10.0, inner_w * frac), 8), 4, 4)
+                y += row_step
+
+        # 6. Top 3 模型胶囊
+        models = list(uni.get("models") or [])[:3]
+        my = height - 98
+        if models:
+            p.setFont(_font(12, bold=True))
+            p.setPen(muted)
+            p.drawText(QRectF(x0, my - 21, 200, 18), Qt.AlignLeft | Qt.AlignVCenter, "热门模型 TOP 3")
+            mw = (inner_w - 16) / 3.0
+            for idx, m in enumerate(models):
+                mr = QRectF(x0 + idx * (mw + 8), my, mw, 32)
+                p.setPen(QPen(QColor(border_c.red(), border_c.green(), border_c.blue(), 110), 1))
+                p.setBrush(box_bg)
+                p.drawRoundedRect(mr, 9, 9)
+                mname = str(m.get("name") or "")
+                if len(mname) > 18:
+                    mname = mname[:17] + "…"
+                p.setFont(_font(11, bold=True))
+                p.setPen(ink)
+                p.drawText(QRectF(mr.x() + 10, mr.y(), mw - 72, 32), Qt.AlignLeft | Qt.AlignVCenter, mname)
+                p.setFont(_font(11))
+                p.setPen(accent)
+                p.drawText(QRectF(mr.x() + mw - 66, mr.y(), 56, 32), Qt.AlignRight | Qt.AlignVCenter, fmt_tokens(int(m.get("tokens") or 0)))
+
+        # 7. 页脚水印
+        p.setFont(_font(11))
+        p.setPen(muted)
+        p.drawText(
+            QRectF(x0, height - 56, inner_w, 22),
+            Qt.AlignLeft | Qt.AlignVCenter,
+            f"Generated by Usage Pet v{APP_VERSION} · 角色 {pet_name}",
+        )
+        p.drawText(
+            QRectF(x0, height - 56, inner_w, 22),
+            Qt.AlignRight | Qt.AlignVCenter,
+            "github.com/xShadowMoon/usage-pet",
+        )
+    finally:
+        p.end()
     return img

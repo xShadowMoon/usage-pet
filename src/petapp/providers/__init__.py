@@ -255,6 +255,8 @@ def http_json(url, headers=None, timeout=15, opener=None, method=None, data=None
         raise ProviderError("server", f"接口返回了 {err.code}")
     except (urllib.error.URLError, OSError):
         raise ProviderError("net", "连不上接口，看看网络或代理")
+    except UnicodeEncodeError:
+        raise ProviderError("key", "请求头或密钥包含非 ASCII 字符，请替换为真实 API Key")
     try:
         return json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, ValueError):
@@ -334,6 +336,14 @@ class PollingProvider(Provider):
                 due = reset + 20
         return due
 
+    def _emit_safe(self, sig, *args):
+        if self._stop.is_set():
+            return
+        try:
+            sig.emit(*args)
+        except RuntimeError:
+            pass
+
     def poll_once(self, now=None):
         """问一次，更新自己的状态。返回下次该问的时间。方便单独测。"""
         now = time.time() if now is None else now
@@ -345,8 +355,9 @@ class PollingProvider(Provider):
                 self.error_kind, self.error_text = err.kind, err.text
                 if err.kind in ("key", "nokey", "parse", "login", "expired", "verify"):
                     self.windows = []           # 凭据不对 / 读不出数字：旧数字不能再信
-            self._after(wins=None, err=err)
-            self.changed.emit()
+            if not self._stop.is_set():
+                self._after(wins=None, err=err)
+            self._emit_safe(self.changed)
             if err.kind == "rate":
                 wait = max(self._backoff, float(err.retry_after or 0))
                 self._backoff = min(RATE_BACKOFF_MAX_S, max(self.RETRY_S, wait * 2))
@@ -355,17 +366,18 @@ class PollingProvider(Provider):
         except Exception as err:
             with self._lock:
                 self.error_kind, self.error_text = "server", err.__class__.__name__
-            self.changed.emit()
+            self._emit_safe(self.changed)
             return now + self.RETRY_S
         self._backoff = self.INTERVAL_S
         with self._lock:
             self.windows = list(wins or [])
             self.fetched_at = now
             self.error_kind, self.error_text = ("parse", "没读到数字") if not wins else ("", "")
-        for msg in self.alert_tracker.evaluate(self.name, wins):
-            self.alert.emit(msg)
-        self._after(wins=wins, err=None)
-        self.changed.emit()
+        if not self._stop.is_set():
+            for msg in self.alert_tracker.evaluate(self.name, wins):
+                self._emit_safe(self.alert, msg)
+            self._after(wins=wins, err=None)
+        self._emit_safe(self.changed)
         return self._next_due(wins, self.INTERVAL_S, now)
 
     def _after(self, wins, err):
@@ -379,14 +391,18 @@ class PollingProvider(Provider):
             return [], fetched, kind or "stale", text or "太久没拿到新数据"
         if kind and kind not in ("net", "rate", "server", "offline"):
             return [], fetched, kind, text
+        filtered = []
         for w in wins:
             reset = w.get("resets_at")
             if reset and reset < now and w.get("used") is not None:
+                if kind and (now - reset) > 180:
+                    continue
                 w["used"] = 0.0
                 w["after_reset"] = True
                 w["resets_at"] = None
                 w["detail"] = "已重置，等刷新"
-        return wins, fetched, (kind or ("wait" if not wins else "")), text
+            filtered.append(w)
+        return filtered, fetched, (kind or ("wait" if not filtered else "")), text
 
     def refresh(self, force=False):
         if force:
@@ -398,21 +414,30 @@ class PollingProvider(Provider):
                 if self.error_kind in ("key", "nokey", "login", "expired", "verify", "parse"):
                     self.error_kind = "wait"
                     self.error_text = "正在验证…"
-            self.changed.emit()
+            self._emit_safe(self.changed)
         self._wake.set()
 
     def start(self):
-        if self._thread is not None:
+        if self._thread is not None and self._thread.is_alive() and not self._stop.is_set():
             return
-        self._thread = threading.Thread(target=self._loop, daemon=True, name=f"provider-{self.pid}")
+        self._stop.clear()
+        self._wake.clear()
+        stop_ev = self._stop
+        self._thread = threading.Thread(target=self._loop, args=(stop_ev,), daemon=True, name=f"provider-{self.pid}")
         self._thread.start()
 
     def stop(self):
         self._stop.set()
         self._wake.set()
+        t = self._thread
+        if t is not None and t.is_alive() and t is not threading.current_thread():
+            t.join(timeout=0.3)
+        if t is None or not t.is_alive():
+            self._thread = None
 
-    def _loop(self):
-        while not self._stop.is_set():
+    def _loop(self, stop_ev=None):
+        ev = stop_ev or self._stop
+        while not ev.is_set():
             self._wake.clear()
             now = time.time()
             with self._lock:

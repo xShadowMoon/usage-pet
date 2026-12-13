@@ -501,6 +501,9 @@ class WelcomeDialog(QDialog):
                 fn_ai(False, announce=False)
             elif hasattr(pet, "settings"):
                 pet.settings.setValue("ai_mode_on", False)
+            fn_show = getattr(pet, "set_pet_only_hidden", None)
+            if callable(fn_show) and getattr(pet, "_pet_only_hidden", False):
+                fn_show(False)
             notes.append("纯桌宠陪伴模式已就绪")
         else:
             fn_ai = getattr(pet, "set_ai_mode", None)
@@ -552,21 +555,25 @@ class WelcomeDialog(QDialog):
 
             # 5. 桌面展示形态
             strip = getattr(pet, "strip", None)
-            if self._desktop_mode == "pet_only" and strip is not None:
-                if hasattr(strip, "set_enabled"):
+            fn_hide = getattr(pet, "set_pet_only_hidden", None)
+            if self._desktop_mode == "pet_only":
+                if strip is not None and hasattr(strip, "set_enabled"):
                     strip.set_enabled(False)
+                if callable(fn_hide) and getattr(pet, "_pet_only_hidden", False):
+                    fn_hide(False)
             elif self._desktop_mode == "strip_only":
                 if strip is not None and hasattr(strip, "set_enabled"):
                     strip.set_enabled(True)
-                fn = getattr(pet, "set_pet_only_hidden", None)
-                if callable(fn):
-                    fn(True)
-            elif self._desktop_mode == "both" and strip is not None:
-                if hasattr(strip, "set_enabled"):
+                if callable(fn_hide):
+                    fn_hide(True)
+            elif self._desktop_mode == "both":
+                if strip is not None and hasattr(strip, "set_enabled"):
                     strip.set_enabled(True)
+                if callable(fn_hide) and getattr(pet, "_pet_only_hidden", False):
+                    fn_hide(False)
 
         # 6. 开机自启（仅 Windows 且用户显式勾选）
-        if self.chk_autostart.isVisible() and self.chk_autostart.isChecked():
+        if not self.chk_autostart.isHidden() and self.chk_autostart.isChecked():
             fn = getattr(pet, "set_autostart", None)
             if callable(fn):
                 fn(True)

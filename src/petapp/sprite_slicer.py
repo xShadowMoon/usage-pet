@@ -674,10 +674,16 @@ def _find_split_lines(img, count, axis, search_ratio=0.18):
     lines = [0]
     for k in range(1, count):
         nom = int(round(k * step))
+        remaining = count - k
+        hi = min(total - remaining, nom + radius)
         lo = max(lines[-1] + 1, nom - radius)
-        hi = min(total - 1, nom + radius)
-        # 在搜索窗口内找前景最少的坐标，平局时选离均匀线最近的
-        best = min(range(lo, hi + 1), key=lambda p: (proj[p], abs(p - nom)))
+        if lo > hi:
+            lo = hi
+        if hi < lines[-1]:
+            best = lines[-1]
+        else:
+            # 在搜索窗口内找前景最少的坐标，平局时选离均匀线最近的
+            best = min(range(lo, hi + 1), key=lambda p: (proj[p], abs(p - nom)))
         lines.append(best)
     lines.append(total)
     return lines

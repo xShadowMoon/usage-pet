@@ -111,7 +111,9 @@ def load_price_overrides():
     if isinstance(raw, dict):
         for key, val in raw.items():
             try:
-                out[normalize_model(key)] = tuple(float(x) for x in list(val)[:3])
+                vals = [float(x) for x in list(val)[:3]]
+                if len(vals) == 3:
+                    out[normalize_model(key)] = tuple(vals)
             except Exception:
                 continue
     return out
@@ -1044,6 +1046,7 @@ class UsageHub(QObject):
         self._last_fetch = 0.0
         self._tasks = []
         self._tlock = threading.Lock()
+        self._qlock = threading.Lock()
         self._threads = []
         calib = load_json(data_path("calib.json"))
         self.calib = calib if isinstance(calib, dict) else {}
@@ -1079,7 +1082,7 @@ class UsageHub(QObject):
         for t in list(self._threads):
             if t.is_alive():
                 t.join(timeout=2)
-        self._threads = []
+        self._threads = [t for t in self._threads if t.is_alive()]
 
     def refresh_quota(self, force=False):
         now = time.time()
@@ -1139,69 +1142,70 @@ class UsageHub(QObject):
     def update_from_statusline(self, rl):
         """命令行版状态栏带来的官方额度数字，比定时问接口更新，直接拿来用。"""
         now = time.time()
-        snap = dict(self.quota or {"money": [], "extra": {}, "breakdown": [], "plan": ""})
-        wins = {w["key"]: dict(w) for w in snap.get("windows", [])}
-        changed = False
-        for key in ("five_hour", "seven_day"):
-            src = rl.get(key) or {}
-            used = src.get("used_percentage")
-            if used is None:
-                continue
-            w = wins.setdefault(key, {"key": key, "label": WINDOW_LABELS[key]})
-            w["used"] = max(0.0, min(100.0, float(used)))
-            raw_reset = src.get("resets_at")
-            if raw_reset:
-                if isinstance(raw_reset, (int, float)):
-                    ts = float(raw_reset)
-                    w["resets_at"] = ts / 1000.0 if ts > 2e10 else ts
-                else:
-                    try:
+        with self._qlock:
+            snap = dict(self.quota or {"money": [], "extra": {}, "breakdown": [], "plan": ""})
+            wins = {w["key"]: dict(w) for w in snap.get("windows", [])}
+            changed = False
+            for key in ("five_hour", "seven_day"):
+                src = rl.get(key) or {}
+                used = src.get("used_percentage")
+                if used is None:
+                    continue
+                w = wins.setdefault(key, {"key": key, "label": WINDOW_LABELS[key]})
+                w["used"] = max(0.0, min(100.0, float(used)))
+                raw_reset = src.get("resets_at")
+                if raw_reset:
+                    if isinstance(raw_reset, (int, float)):
                         ts = float(raw_reset)
                         w["resets_at"] = ts / 1000.0 if ts > 2e10 else ts
-                    except (TypeError, ValueError):
-                        parsed = parse_iso(str(raw_reset))
-                        if parsed:
-                            w["resets_at"] = parsed
-            changed = True
-        if not changed:
-            return
-        order = list(WINDOW_LABELS)
-        snap["windows"] = sorted(wins.values(), key=lambda w: order.index(w["key"]) if w["key"] in order else 99)
-        snap["fetched_at"] = now
-        snap["source"] = "statusline"
-        self.quota_error = ""
-        self.error_kind = ""
-        self._last_fetch = now
-        five = wins.get("five_hour")
-        if five:
-            self.history.append((now, five["used"], five.get("resets_at") or 0))
-        snap["history"] = [list(h) for h in list(self.history)[-60:]]
-        week = wins.get("seven_day")
-        if five or week:
-            self.long_history.add(now, five["used"] if five else None,
-                                  week["used"] if week else None, (week or {}).get("resets_at") or 0)
-        self.quota = snap
-        save_json(data_path("quota.json"), snap)
-        self._qdue = max(self._qdue, self._next_due(snap, now=now))
-        self._set_window_starts(snap)
+                    else:
+                        try:
+                            ts = float(raw_reset)
+                            w["resets_at"] = ts / 1000.0 if ts > 2e10 else ts
+                        except (TypeError, ValueError):
+                            parsed = parse_iso(str(raw_reset))
+                            if parsed:
+                                w["resets_at"] = parsed
+                changed = True
+            if not changed:
+                return
+            order = list(WINDOW_LABELS)
+            snap["windows"] = sorted(wins.values(), key=lambda w: order.index(w["key"]) if w["key"] in order else 99)
+            snap["fetched_at"] = now
+            snap["source"] = "statusline"
+            self.quota_error = ""
+            self.error_kind = ""
+            self._last_fetch = now
+            five = wins.get("five_hour")
+            if five:
+                self.history.append((now, five["used"], five.get("resets_at") or 0))
+            snap["history"] = [list(h) for h in list(self.history)[-60:]]
+            week = wins.get("seven_day")
+            if five or week:
+                self.long_history.add(now, five["used"] if five else None,
+                                      week["used"] if week else None, (week or {}).get("resets_at") or 0)
+            self.quota = snap
+            save_json(data_path("quota.json"), snap)
+            self._qdue = max(self._qdue, self._next_due(snap, now=now))
+            self._set_window_starts(snap)
         self.quota_changed.emit()
 
     # ---------------- 查询 ----------------
 
-    def quota_fresh(self):
-        return self.quota_age() < QUOTA_FRESH_S
+    def quota_fresh(self, now=None):
+        return self.quota_age(now) < QUOTA_FRESH_S
 
-    def stale_note(self):
+    def stale_note(self, now=None):
         """额度数字不能信的时候，给界面一句解释；能信就返回空。"""
-        if self.quota_fresh():
+        if self.quota_fresh(now):
             return ""
         why = self.quota_error or "额度数据还没拿到"
         if self.quota and self.quota.get("fetched_at"):
-            why += f"（上次更新是{fmt_span(self.quota_age())}前，旧数字不显示了）"
+            why += f"（上次更新是{fmt_span(self.quota_age(now))}前，旧数字不显示了）"
         return why
 
-    def hud_note(self):
-        if self.quota_fresh():
+    def hud_note(self, now=None):
+        if self.quota_fresh(now):
             return ""
         if self.error_kind in ("login", "none"):
             return "需要登录"
@@ -1424,43 +1428,56 @@ class UsageHub(QObject):
         try:
             snap = self.fetcher.fetch()
         except QuotaError as err:
-            self.quota_error = err.text
-            self.error_kind = err.kind if err.kind in ERROR_KINDS else "expired"
-            if err.kind == "rate":
-                backoff = next_backoff(backoff, err.retry_after)
-                return now + backoff, backoff
-            wait = 90 if err.kind == "net" else 120
-            return self._next_due(self.quota, wait, now), backoff
+            with self._qlock:
+                old = self.quota or {}
+                if old.get("source") == "statusline" and (old.get("fetched_at") or 0) > now:
+                    return self._next_due(old, QUOTA_INTERVAL_S, now), QUOTA_INTERVAL_S
+                self.quota_error = err.text
+                self.error_kind = err.kind if err.kind in ERROR_KINDS else "expired"
+                if err.kind == "rate":
+                    backoff = next_backoff(backoff, err.retry_after)
+                    return now + backoff, backoff
+                wait = 90 if err.kind == "net" else 120
+                return self._next_due(self.quota, wait, now), backoff
         except Exception as err:
-            self.quota_error = f"额度数据出错了：{err.__class__.__name__}"
-            self.error_kind = "server"
-            return self._next_due(self.quota, 120, now), backoff
-        self.quota_error = ""
-        self.error_kind = ""
-        five = next((w for w in snap["windows"] if w["key"] == "five_hour"), None)
-        if five:
-            self.history.append((snap["fetched_at"], five["used"], five.get("resets_at") or 0))
-        snap["history"] = [list(h) for h in list(self.history)[-60:]]
-        week = next((w for w in snap["windows"] if w["key"] == "seven_day"), None)
-        if five or week:
-            self.long_history.add(snap["fetched_at"], five["used"] if five else None,
-                                  week["used"] if week else None, (week or {}).get("resets_at") or 0)
-        old = self.quota or {}
-        if old.get("source") == "statusline" and (old.get("fetched_at") or 0) > now:
-            # 本次接口请求还在途期间，statusLine 已推来更新的官方实时额度，保留更新的窗口读数不倒退
-            snap["windows"] = old.get("windows") or snap["windows"]
-            snap["fetched_at"] = old["fetched_at"]
-            snap["source"] = "statusline"
-        if snap.get("source") != "cli" and old.get("signin_warning"):
-            snap["signin_warning"] = old["signin_warning"]   # 接口不报这个，沿用命令行上次说的
-        if not snap.get("money") and old.get("money") and snap.get("source") == "cli":
-            # 命令行兜底拿不到附加额度这些，沿用上次的
-            for k in ("money", "extra", "breakdown", "plan"):
-                snap[k] = old.get(k) or snap.get(k)
-        self.quota = snap
-        save_json(data_path("quota.json"), snap)
-        self._set_window_starts(snap)
-        return self._next_due(snap), QUOTA_INTERVAL_S
+            with self._qlock:
+                old = self.quota or {}
+                if old.get("source") == "statusline" and (old.get("fetched_at") or 0) > now:
+                    return self._next_due(old, QUOTA_INTERVAL_S, now), QUOTA_INTERVAL_S
+                self.quota_error = f"额度数据出错了：{err.__class__.__name__}"
+                self.error_kind = "server"
+                return self._next_due(self.quota, 120, now), backoff
+        with self._qlock:
+            self.quota_error = ""
+            self.error_kind = ""
+            old = self.quota or {}
+            statusline_fresher = old.get("source") == "statusline" and (old.get("fetched_at") or 0) > now
+            if statusline_fresher:
+                # 本次接口请求还在途期间，statusLine 已推来更新的官方实时额度，保留更新的窗口读数不倒退也不插旧历史点
+                snap["windows"] = old.get("windows") or snap["windows"]
+                snap["fetched_at"] = old["fetched_at"]
+                snap["source"] = "statusline"
+                snap["history"] = [list(h) for h in list(self.history)[-60:]]
+            else:
+                five = next((w for w in snap["windows"] if w["key"] == "five_hour"), None)
+                if five:
+                    self.history.append((snap["fetched_at"], five["used"], five.get("resets_at") or 0))
+                snap["history"] = [list(h) for h in list(self.history)[-60:]]
+                week = next((w for w in snap["windows"] if w["key"] == "seven_day"), None)
+                if five or week:
+                    self.long_history.add(snap["fetched_at"], five["used"] if five else None,
+                                          week["used"] if week else None, (week or {}).get("resets_at") or 0)
+            if snap.get("source") != "cli" and old.get("signin_warning"):
+                snap["signin_warning"] = old["signin_warning"]   # 接口不报这个，沿用命令行上次说的
+            if snap.get("source") == "cli":
+                # 命令行兜底拿不到附加额度、模型细分或套餐名时，沿用上次接口结果
+                for k in ("money", "extra", "breakdown", "plan"):
+                    if not snap.get(k) and old.get(k):
+                        snap[k] = old.get(k)
+            self.quota = snap
+            save_json(data_path("quota.json"), snap)
+            self._set_window_starts(snap)
+            return self._next_due(snap), QUOTA_INTERVAL_S
 
     def _quota_loop(self):
         backoff = QUOTA_INTERVAL_S
@@ -1474,7 +1491,11 @@ class UsageHub(QObject):
                 self._qdue = time.time() + 30
                 continue
             self._qdue, backoff = self._quota_once(backoff)
-            self.quota_changed.emit()
+            if not self._stop:
+                try:
+                    self.quota_changed.emit()
+                except RuntimeError:
+                    break
 
     # ---------------- 后台：本机记录 ----------------
 
@@ -1498,11 +1519,14 @@ class UsageHub(QObject):
                 continue
             base = self.scanner.marks.get(sid)
             self.scanner.marks[sid] = cur
-            if base is not None:
+            if base is not None and not self._stop:
                 out = cur[2] - base[2] if len(base) > 2 else 0
-                self.turn_cost.emit(sid, {"tokens": cur[0] - base[0], "cost": cur[1] - base[1],
-                                          "seconds": seconds, "out": out,
-                                          "ctx": dict(self.scanner.ctx.get(sid) or {})})
+                try:
+                    self.turn_cost.emit(sid, {"tokens": cur[0] - base[0], "cost": cur[1] - base[1],
+                                              "seconds": seconds, "out": out,
+                                              "ctx": dict(self.scanner.ctx.get(sid) or {})})
+                except RuntimeError:
+                    pass
         return bool(due)
 
     def _scan_loop(self):
@@ -1532,7 +1556,11 @@ class UsageHub(QObject):
                     self._learn()
                 except Exception:
                     pass
-                self.local_changed.emit()
+                if not self._stop:
+                    try:
+                        self.local_changed.emit()
+                    except RuntimeError:
+                        break
             dirty = dirty or changed or ran
             if dirty and time.time() - last_save > 60:
                 self.scanner.save()

@@ -9,7 +9,7 @@ import sys
 import time
 
 APP_NAME = "Usage Pet"
-APP_VERSION = "1.1.3"
+APP_VERSION = "1.1.4"
 GITHUB_REPO = "xShadowMoon/usage-pet"
 
 if getattr(sys, "frozen", False):
@@ -47,14 +47,23 @@ def load_json(path, default=None):
 
 
 def save_json(path, data):
-    """先写临时文件再换过去，写到一半断电也不会把旧文件弄坏。"""
-    tmp = path + ".tmp"
+    """先写唯一临时文件再原子替换，写到一半断电或多线程并发也不会把旧文件弄坏。"""
+    import tempfile
+    parent = os.path.dirname(os.path.abspath(path)) or "."
+    tmp = None
     try:
-        with open(tmp, "w", encoding="utf-8") as fh:
+        os.makedirs(parent, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(prefix=".tmp_", suffix=".json", dir=parent)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump(data, fh, ensure_ascii=False, separators=(",", ":"))
         os.replace(tmp, path)
+        tmp = None
     except Exception:
-        pass
+        if tmp:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
 
 
 def parse_iso(text):
@@ -534,4 +543,58 @@ def remain_rgb(remain):
     if remain > 20:
         return WARN
     return BAD
+
+
+def menu_qss(name=None):
+    """统一的主题适配 QMenu 样式（含深色/浅色/玻璃主题与禁用态清晰对比度）。"""
+    t = name or _THEME
+    if t == "glass_dark":
+        return (
+            "QMenu { background: rgba(18, 24, 38, 232); color: rgb(246, 250, 255); "
+            "border: 1px solid rgba(255, 255, 255, 68); border-radius: 11px; padding: 5px; }"
+            "QMenu::item { padding: 6px 14px; border-radius: 7px; }"
+            "QMenu::item:selected { background: rgba(108, 190, 255, 68); color: white; }"
+            "QMenu::item:disabled { color: rgb(146, 160, 184); }"
+            "QMenu::separator { height: 1px; background: rgba(255, 255, 255, 36); margin: 4px 10px; }"
+        )
+    if t == "glass_light":
+        return (
+            "QMenu { background: rgba(246, 250, 255, 240); color: rgb(20, 28, 42); "
+            "border: 1px solid rgba(130, 152, 188, 128); border-radius: 11px; padding: 5px; }"
+            "QMenu::item { padding: 6px 14px; border-radius: 7px; }"
+            "QMenu::item:selected { background: rgba(10, 122, 255, 42); color: rgb(10, 102, 224); }"
+            "QMenu::item:disabled { color: rgb(120, 134, 156); }"
+            "QMenu::separator { height: 1px; background: rgba(120, 142, 178, 72); margin: 4px 10px; }"
+        )
+    if t == "dark":
+        return (
+            "QMenu { background: rgb(32, 26, 38); color: rgb(245, 236, 242); "
+            "border: 1px solid rgb(138, 86, 114); border-radius: 10px; padding: 5px; }"
+            "QMenu::item { padding: 6px 14px; border-radius: 6px; }"
+            "QMenu::item:selected { background: rgb(72, 40, 60); color: rgb(252, 156, 198); }"
+            "QMenu::item:disabled { color: rgb(148, 126, 142); }"
+            "QMenu::separator { height: 1px; background: rgb(92, 62, 80); margin: 4px 10px; }"
+        )
+    return (
+        "QMenu { background: rgb(255, 252, 254); color: rgb(72, 56, 66); "
+        "border: 1px solid rgb(232, 164, 191); border-radius: 10px; padding: 5px; }"
+        "QMenu::item { padding: 6px 14px; border-radius: 6px; }"
+        "QMenu::item:selected { background: rgb(252, 230, 240); color: rgb(214, 92, 140); }"
+        "QMenu::item:disabled { color: rgb(156, 134, 146); }"
+        "QMenu::separator { height: 1px; background: rgb(242, 212, 226); margin: 4px 10px; }"
+    )
+
+
+def style_menu(menu, name=None):
+    """递归给 QMenu 及其所有子菜单应用统一主题样式。"""
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QMenu
+    qss = menu_qss(name)
+    menu.setStyleSheet(qss)
+    menu.setAttribute(Qt.WA_TranslucentBackground, True)
+    menu.setWindowFlags(menu.windowFlags() | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint)
+    for sub in menu.findChildren(QMenu):
+        sub.setStyleSheet(qss)
+        sub.setAttribute(Qt.WA_TranslucentBackground, True)
+        sub.setWindowFlags(sub.windowFlags() | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint)
 

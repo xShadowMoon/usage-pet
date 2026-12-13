@@ -72,6 +72,10 @@ QPushButton[role="option"]:checked { background: rgb(72, 40, 60); border: 1.5px 
 QLineEdit { border: 1px solid rgb(116, 76, 100); border-radius: 8px; padding: 5px 8px; background: rgb(34, 27, 40); color: rgb(245, 236, 242); }
 QLineEdit:focus { border-color: rgb(246, 138, 184); }
 QTextBrowser { border: 1px solid rgb(104, 68, 90); border-radius: 8px; background: rgb(32, 26, 38); color: rgb(245, 236, 242); padding: 2px; }
+QMenu { background: rgb(32, 26, 38); color: rgb(245, 236, 242); border: 1px solid rgb(138, 86, 114); border-radius: 10px; padding: 4px; }
+QMenu::item { padding: 5px 14px; border-radius: 6px; }
+QMenu::item:selected { background: rgb(72, 40, 60); color: rgb(252, 156, 198); }
+QMenu::item:disabled { color: rgb(146, 124, 140); }
 """
 
 
@@ -98,6 +102,10 @@ QPushButton[role="option"] { text-align: left; font-weight: 400; padding: 7px 10
 QPushButton[role="option"]:checked { background: rgba(108, 190, 255, 48); border: 1.5px solid rgb(126, 206, 255); }
 QLineEdit { border: 1px solid rgba(255, 255, 255, 44); border-radius: 9px; padding: 5px 8px; background: rgba(10, 14, 24, 112); color: rgb(246, 250, 255); }
 QTextBrowser { border: 1px solid rgba(255, 255, 255, 36); border-radius: 10px; background: rgba(10, 14, 24, 118); color: rgb(246, 250, 255); padding: 2px; }
+QMenu { background: rgba(18, 24, 38, 232); color: rgb(246, 250, 255); border: 1px solid rgba(255, 255, 255, 62); border-radius: 10px; padding: 4px; }
+QMenu::item { padding: 5px 14px; border-radius: 6px; }
+QMenu::item:selected { background: rgba(108, 190, 255, 62); }
+QMenu::item:disabled { color: rgb(146, 160, 184); }
 """
 
 QSS_GLASS_LIGHT = """
@@ -557,6 +565,9 @@ class ApprovalCard(QWidget):
     def _build_questions(self, inp):
         self._input = dict(inp)
         self._questions = [q for q in inp.get("questions") or [] if isinstance(q, dict)]
+        if not self._questions:
+            self._build_tool("AskUserQuestion", inp, [])
+            return
         self._answers = {}
         self._qi = 0
         self._qbox = QVBoxLayout()

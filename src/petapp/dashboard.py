@@ -46,7 +46,10 @@ def _clear(lay):
             w.setParent(None)
             w.deleteLater()
         elif item.layout() is not None:
-            _clear(item.layout())
+            sub = item.layout()
+            _clear(sub)
+            sub.setParent(None)
+            sub.deleteLater()
 
 
 class SlimBar(QWidget):

@@ -308,6 +308,8 @@ def bring_to_front(hwnd, topmost=True):
     if not IS_WIN or not hwnd:
         return False
     try:
+        if hasattr(hwnd, "winId"):
+            hwnd = hwnd.winId()
         hwnd_val = int(hwnd)
         if hwnd_val <= 0:
             return False
@@ -434,6 +436,14 @@ def apply_glass_effect(hwnd, mode="none", rect=None, radius=16):
 
         set_wca = getattr(user32, "SetWindowCompositionAttribute", None)
         gdi32 = ctypes.WinDLL("gdi32", use_last_error=True)
+        gdi32.CreateRoundRectRgn.argtypes = [
+            ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+        ]
+        gdi32.CreateRoundRectRgn.restype = ctypes.c_void_p
+        gdi32.DeleteObject.argtypes = [ctypes.c_void_p]
+        gdi32.DeleteObject.restype = wintypes.BOOL
+        user32.SetWindowRgn.argtypes = [wintypes.HWND, ctypes.c_void_p, wintypes.BOOL]
+        user32.SetWindowRgn.restype = ctypes.c_int
 
         if mode in ("glass_dark", "glass_light"):
             # AABBGGRR 格式：轻透明染色随用户滑块联动，让底层桌面透出细腻真实磨砂感
@@ -466,7 +476,8 @@ def apply_glass_effect(hwnd, mode="none", rect=None, radius=16):
                 r = max(2, int(radius) * 2)
                 rgn = gdi32.CreateRoundRectRgn(x, y, x + w + 1, y + h + 1, r, r)
                 if rgn:
-                    user32.SetWindowRgn(wintypes.HWND(hwnd_val), rgn, True)
+                    if not user32.SetWindowRgn(wintypes.HWND(hwnd_val), rgn, True):
+                        gdi32.DeleteObject(rgn)
 
             if set_wca is not None:
                 policy = ACCENT_POLICY(4, 2, tint, 0)  # ACCENT_ENABLE_ACRYLICBLURBEHIND

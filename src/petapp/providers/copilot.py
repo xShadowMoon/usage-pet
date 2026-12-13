@@ -194,20 +194,8 @@ class CopilotProvider(PollingProvider):
         self.opener = opener
         self.last_source = ""
         self.account_plan = ""
-        self._alerts = QuotaAlertTracker()
         if settings is not None:
             self.apply_alert_settings(settings)
-
-    def apply_alert_settings(self, settings):
-        if settings is None:
-            return
-        try:
-            low = float(settings.value("quota_alert_low_pct", 20.0))
-        except (TypeError, ValueError):
-            low = 20.0
-        raw_r = settings.value("quota_refill_alerts", True)
-        refill = raw_r.lower() in ("1", "true", "yes") if isinstance(raw_r, str) else bool(raw_r)
-        self._alerts.configure(low_pct=low, refill_alerts=refill)
 
     def fetch(self):
         tok, src = discover_copilot_token(self.secrets)
@@ -218,11 +206,6 @@ class CopilotProvider(PollingProvider):
         wins, plan = parse_copilot_user(data)
         self.account_plan = plan
         return wins
-
-    def _after(self, wins, err):
-        if wins:
-            for msg in self._alerts.evaluate(self.name, wins):
-                self.alert.emit(msg)
 
 
 @register("copilot")

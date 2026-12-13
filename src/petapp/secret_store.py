@@ -7,8 +7,9 @@
 import json
 import os
 import sys
+import threading
 
-from .common import data_path, load_json, save_json
+from .common import data_path, load_json
 
 TARGET_PREFIX = "claude-pet/"
 
@@ -81,31 +82,62 @@ class _FileStore:
 
     def __init__(self, path=None):
         self.path = path or data_path("secrets.json")
+        self._lock = threading.Lock()
 
     def _all(self):
         data = load_json(self.path, {})
         return data if isinstance(data, dict) else {}
 
+    def _write_locked(self, data):
+        import tempfile
+        parent = os.path.dirname(self.path) or "."
+        try:
+            os.makedirs(parent, exist_ok=True)
+            fd, tmp = tempfile.mkstemp(prefix=".sec_", suffix=".tmp", dir=parent)
+            try:
+                try:
+                    os.fchmod(fd, 0o600)
+                except (AttributeError, OSError):
+                    pass
+                with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                    json.dump(data, fh, ensure_ascii=False, indent=2)
+                try:
+                    os.chmod(tmp, 0o600)
+                except OSError:
+                    pass
+                os.replace(tmp, self.path)
+            except Exception:
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass
+                raise
+            try:
+                os.chmod(self.path, 0o600)
+            except OSError:
+                pass
+            return True
+        except OSError:
+            return False
+
     def get(self, name):
-        val = self._all().get(name)
+        with self._lock:
+            val = self._all().get(name)
         return val if isinstance(val, str) else None
 
     def set(self, name, value):
-        data = self._all()
-        data[name] = value
-        save_json(self.path, data)
-        try:
-            os.chmod(self.path, 0o600)
-        except OSError:
-            pass
-        return True
+        with self._lock:
+            data = self._all()
+            data[name] = value
+            return self._write_locked(data)
 
     def remove(self, name):
-        data = self._all()
-        if name in data:
-            del data[name]
-            save_json(self.path, data)
-        return True
+        with self._lock:
+            data = self._all()
+            if name in data:
+                del data[name]
+                return self._write_locked(data)
+            return True
 
 
 class SecretStore:
@@ -152,7 +184,9 @@ class SecretStore:
                 self.primary.remove(name)
             except Exception:
                 pass
-        self.fallback.set(name, value)
+        if not self.fallback.set(name, value):
+            self.last_where = ""
+            return ""
         self.last_where = "file"
         return "file"
 

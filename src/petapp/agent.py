@@ -237,6 +237,8 @@ class Scanner:
             total = codex_tokens(p.get("thread_token_usage")) if isinstance(p.get("thread_token_usage"), dict) else None
             if total is not None:
                 prev = info.get("prev") or [0, 0, 0, 0]
+                if sum(total[:2]) < sum(prev[:2]):
+                    prev = [0, 0, 0, 0]       # Codex 重启后累计数会从头算
                 if sum(total[:2]) and sum(total[:2]) <= sum(prev[:2]):
                     return 0                  # 同一次请求已经按旧格式 token_count 算过了
                 info["prev"] = total
@@ -326,15 +328,18 @@ def push(cfg, recs, titles, opener=None):
 
 
 def normalize_hub(text):
+    from urllib.parse import urlsplit, urlunsplit
     text = str(text or "").strip()
     if not text:
         return ""
     if "://" not in text:
         text = "http://" + text
-    host = text.split("://", 1)[1].split("/", 1)[0]
-    if ":" not in host.split("]")[-1]:
-        text = text.split("://", 1)[0] + "://" + host + f":{DEFAULT_PORT}"
-    return text.rstrip("/")
+    parts = urlsplit(text)
+    netloc = parts.netloc
+    if netloc and parts.port is None and parts.scheme.lower() == "http":
+        netloc = f"{netloc}:{DEFAULT_PORT}"
+    path = parts.path.rstrip("/")
+    return urlunsplit((parts.scheme, netloc, path, "", "")).rstrip("/")
 
 
 def parse_pairing_text(text):
@@ -487,10 +492,11 @@ class AgentWorker:
             self._emit(running=False, state="idle", message="未填写地址或密钥", hub="")
             return False
         conf.setdefault("device_id", uuid.uuid4().hex)
-        self._stop.clear()
+        stop_ev = self._threading.Event()
+        self._stop = stop_ev
         self._wake.clear()
         self._emit(running=True, state="syncing", message="正在连接主电脑…", hub=conf.get("hub") or "")
-        self._thread = self._threading.Thread(target=self._loop, args=(conf,), daemon=True)
+        self._thread = self._threading.Thread(target=self._loop, args=(conf, stop_ev), daemon=True)
         self._thread.start()
         return True
 
@@ -509,24 +515,30 @@ class AgentWorker:
             return True
         return False
 
-    def _loop(self, cfg):
+    def _loop(self, cfg, stop_ev=None):
+        ev = stop_ev or self._stop
         state = load_json(self._state_path, {}) or {}
         scanner = Scanner(state, send_titles=bool(cfg.get("send_titles", True)))
         interval = max(60, int(cfg.get("interval") or DEFAULT_INTERVAL))
         wait = interval
-        while not self._stop.is_set():
+        while not ev.is_set():
             self._wake.clear()
-            self._emit(state="syncing", message="正在向主电脑同步…")
+            if not ev.is_set():
+                self._emit(state="syncing", message="正在向主电脑同步…")
             try:
                 new, sent = run_once(cfg, scanner, state, opener=self._opener, state_path=self._state_path)
                 # 即使没有新记录，也发一次轻量心跳确保主电脑列表立即显示在线
-                if sent == 0:
+                if sent == 0 and not ev.is_set():
                     push(cfg, [], {}, opener=self._opener)
+                if ev.is_set():
+                    break
                 now = time.time()
                 detail = f"推送 {sent} 条" if sent else "数据已是最新"
                 self._emit(state="ok", message=f"已同步（{detail}）", last_ok=now, last_sent=sent)
                 wait = interval
             except urllib.error.HTTPError as err:
+                if ev.is_set():
+                    break
                 if err.code == 401:
                     msg = "密钥不对，请核对主电脑密钥"
                 elif err.code == 403:
@@ -536,6 +548,8 @@ class AgentWorker:
                 self._emit(state="error", message=msg)
                 wait = min(wait * 2, 1800)
             except (urllib.error.URLError, OSError, RuntimeError, ValueError) as err:
+                if ev.is_set():
+                    break
                 self._emit(state="error", message=f"连不上主电脑（{err.__class__.__name__}），请检查地址与防火墙")
                 wait = min(wait * 2, 1800)
             self._wake.wait(timeout=wait)

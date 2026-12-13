@@ -99,7 +99,9 @@ class PortableHooksTests(unittest.TestCase):
 
                 wake_path = install_hooks.write_wake_script()
                 self.assertTrue(os.path.isfile(wake_path))
-                with open(wake_path, "r", encoding="utf-8") as fh:
+                with open(wake_path, "rb") as fh:
+                    self.assertTrue(fh.read(2) == b"\xff\xfe")
+                with open(wake_path, "r", encoding="utf-16") as fh:
                     vbs = fh.read()
                 self.assertIn("usage-pet.exe", vbs)
                 self.assertNotIn("main.py", vbs)
@@ -114,7 +116,7 @@ class PortableHooksTests(unittest.TestCase):
                 self.assertIn("claude-pet-cli.exe", entry["command"])
                 self.assertTrue(install_hooks.is_our_entry(entry))
                 wake_path = install_hooks.write_wake_script()
-                with open(wake_path, "r", encoding="utf-8") as fh:
+                with open(wake_path, "r", encoding="utf-16") as fh:
                     vbs = fh.read()
                 self.assertIn("claude-pet.exe", vbs)
 

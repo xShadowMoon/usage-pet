@@ -37,10 +37,24 @@ jobs:
           fi
           pyinstaller --noconfirm --clean --windowed --name "UsagePet" \
             --paths src \
+            --collect-data tzdata \
+            --hidden-import tzdata \
+            --hidden-import zoneinfo \
+            --hidden-import psutil \
+            --hidden-import petapp.providers.claude \
+            --hidden-import petapp.providers.codex \
+            --hidden-import petapp.providers.deepseek \
+            --hidden-import petapp.providers.antigravity \
+            --hidden-import petapp.providers.copilot \
+            --hidden-import petapp.providers.custom \
+            --hidden-import petapp.wellness \
+            --hidden-import petapp.wellness_ui \
             --add-data "assets/default:assets/default" \
             --add-data "assets/presets:assets/presets" \
             --add-data "assets/brands:assets/brands" \
-            src/petapp/__main__.py
+            --add-data "scripts/claude-pet-notify.sh:tools" \
+            --add-data "scripts/claude-pet-ask.sh:tools" \
+            src/petapp/main.py
           mkdir -p dist/out
           cd dist && zip -r "out/usage-pet-v${VER}-macos.zip" "UsagePet.app"
           shasum -a 256 "out/usage-pet-v${VER}-macos.zip" > "out/usage-pet-v${VER}-macos.zip.sha256"

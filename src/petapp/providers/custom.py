@@ -195,17 +195,22 @@ def diagnose_custom_error(exc):
 
 
 def to_number(value):
+    import math
     if isinstance(value, bool):
         raise ProviderError("parse", "路径指到的不是数字")
     if isinstance(value, (int, float)):
-        return float(value)
-    try:
-        return float(str(value).replace(",", "").strip().lstrip("$¥￥"))
-    except (TypeError, ValueError):
-        raise ProviderError("parse", "路径指到的不是数字")
+        num = float(value)
+    else:
+        try:
+            num = float(str(value).replace(",", "").strip().lstrip("$¥￥"))
+        except (TypeError, ValueError):
+            raise ProviderError("parse", "路径指到的不是数字")
+    if not math.isfinite(num):
+        raise ProviderError("parse", "路径指到的不是有效数字")
+    return num
 
 
-_PATH_TOKEN_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+|\[\d+\])*")
+_PATH_TOKEN_RE = re.compile(r"(?<![0-9A-Za-z_])[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+|\[\d+\])*")
 
 
 @_functools.lru_cache(maxsize=256)
@@ -360,9 +365,21 @@ def fetch_custom_window(url, headers, path, mode="balance", unit="", reset_path=
         try:
             from ..common import parse_iso
             raw = json_path(data, reset_path)
-            win["resets_at"] = float(raw) if isinstance(raw, (int, float)) else parse_iso(str(raw))
-            if win["resets_at"] and win["resets_at"] > 1e11:
-                win["resets_at"] /= 1000.0
+            ts = None
+            if isinstance(raw, bool):
+                ts = None
+            elif isinstance(raw, (int, float)):
+                ts = float(raw)
+            elif raw is not None:
+                s = str(raw).strip()
+                try:
+                    ts = float(s)
+                except ValueError:
+                    ts = parse_iso(s)
+            if ts and ts > 1e11:
+                ts /= 1000.0
+            if ts and ts > 0:
+                win["resets_at"] = ts
         except ProviderError:
             pass
     return win

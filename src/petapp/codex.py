@@ -74,15 +74,26 @@ def normalize_limits(raw, at, previous=None, source='codex_local'):
         val = raw.get(field)
         if not isinstance(val, dict):
             continue
-        used_value = val.get('used_percent', val.get('usedPercent'))
+        used_value = val.get('used_percent')
+        if used_value is None:
+            used_value = val.get('usedPercent')
         if used_value is None:
             continue
         try:
             used = float(used_value)
             minutes = int(val.get('window_minutes') or val.get('windowDurationMins') or
                           (300 if field == 'primary' else 10080))
-            reset_value = val.get('resets_at', val.get('resetsAt'))
-            reset = float(reset_value) if reset_value is not None else None
+            reset_value = val.get('resets_at')
+            if reset_value is None:
+                reset_value = val.get('resetsAt')
+            reset = None
+            if reset_value is not None and not isinstance(reset_value, bool):
+                try:
+                    reset = float(reset_value)
+                except (ValueError, TypeError):
+                    reset = parse_iso(str(reset_value))
+                if reset is not None and reset > 2e10:
+                    reset /= 1000.0
             if not math.isfinite(used) or minutes <= 0 or (reset is not None and not math.isfinite(reset)):
                 continue
         except (ValueError, TypeError, OverflowError):
@@ -445,25 +456,32 @@ class CodexMonitor(QObject):
             if self.quota and q['fetched_at'] <= self.quota['fetched_at']:
                 return
             old = {w['key']: w for w in (self.quota or {}).get('windows', [])}
-            q = dict(q, windows=[old[w['key']] if w['key'] in old and
-                     old[w['key']].get('fetched_at', self.quota['fetched_at']) >
-                     w.get('fetched_at', q['fetched_at']) else w for w in q['windows']])
+            merged = dict(old)
+            for w in q['windows']:
+                k = w['key']
+                if k in old and old[k].get('fetched_at', self.quota['fetched_at']) > w.get('fetched_at', q['fetched_at']):
+                    merged[k] = old[k]
+                else:
+                    merged[k] = w
+            q = dict(q, windows=list(merged.values()))
             self.quota = q
             self.reader.quota = q
             save_json(data_path('codex_quota.json'), q)
-        self.quota_changed.emit()
+        if not self._stop.is_set():
+            self.quota_changed.emit()
 
     def _fetch_quota(self):
         from .codex_rpc import CodexTransport
         transport = CodexTransport(lambda *_: None)
         self._quota_transport = transport
         self.quota_refreshing = True
-        self.status_changed.emit()
+        if not self._stop.is_set():
+            self.status_changed.emit()
         try:
             if self._stop.is_set():
                 return False
             raw = transport.read_rate_limits(str(Path.home()))
-            q = normalize_limits(raw, time.time(), source='codex_account')
+            q = normalize_limits(raw, time.time(), source='codex_account', previous=self.quota)
             if not q:
                 raise RuntimeError('账户没有返回 Codex 的窗口额度；请确认使用 ChatGPT 登录 Codex。')
             if not self._stop.is_set():

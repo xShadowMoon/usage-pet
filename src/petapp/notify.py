@@ -96,7 +96,26 @@ def send_webhook(url, title, message, event="", timeout=8, opener=None):
     try:
         with open_fn(req, timeout=timeout) as resp:
             code = int(getattr(resp, "status", 200) or 200)
+            raw_body = b""
+            try:
+                raw_body = resp.read(4096) or b""
+            except Exception:
+                pass
             if 200 <= code < 300:
+                if raw_body:
+                    try:
+                        parsed = json.loads(raw_body.decode("utf-8", "ignore"))
+                    except ValueError:
+                        parsed = None
+                    if isinstance(parsed, dict):
+                        errcode = parsed.get("errcode")
+                        if isinstance(errcode, (int, float)) and not isinstance(errcode, bool) and errcode != 0:
+                            errmsg = str(parsed.get("errmsg") or f"errcode={errcode}")
+                            return False, f"平台拒绝：{errmsg}"
+                        bcode = parsed.get("code")
+                        if isinstance(bcode, (int, float)) and not isinstance(bcode, bool) and bcode != 0:
+                            bmsg = str(parsed.get("msg") or parsed.get("message") or f"code={bcode}")
+                            return False, f"平台拒绝：{bmsg}"
                 return True, f"推送成功（HTTP {code}）"
             return False, f"服务端返回 HTTP {code}"
     except urllib.error.HTTPError as err:

@@ -1020,15 +1020,24 @@ class QuotaStrip(QWidget):
         self.place()
 
     def contextMenuEvent(self, event):
+        from PySide6.QtGui import QCursor
         self._press = None
         self._dragged = False
         self._collapse_timer.stop()
         self._menu_open = True
+        menu = None
         try:
             cell = self.cell_at(event.position())
-            self.build_menu(cell=cell).exec(event.globalPos())
+            menu = self.build_menu(cell=cell)
+            from .common import style_menu
+            style_menu(menu)
+            menu.exec(event.globalPos())
         finally:
             self._menu_open = False
+            if menu is not None:
+                menu.deleteLater()
+            if self._expanded and not self.frameGeometry().contains(QCursor.pos()):
+                self._collapse_timer.start(250)
 
     def ordered_active_providers(self):
         """返回 [(pid, provider, visible)]，顺序与顶部栏完全一致。"""

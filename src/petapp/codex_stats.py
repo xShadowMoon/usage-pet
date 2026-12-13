@@ -89,7 +89,8 @@ class CodexStats:
                         info['prev'] = token_values(total)
                     response = p.get('response_id')
                     if not response:
-                        response = hashlib.sha256(line).hexdigest()
+                        response = 'line:' + hashlib.sha256(
+                            json.dumps(o, sort_keys=True, separators=(',', ':')).encode('utf-8')).hexdigest()
                     values = token_values(p['usage'])
                     stamp = parse_iso(o.get('timestamp')) or path.stat().st_mtime
                     changed = self.add(str(response), stamp, info, values) or changed
@@ -107,7 +108,8 @@ class CodexStats:
                     if not delta[-1]:
                         continue
                     stamp = parse_iso(o.get('timestamp')) or path.stat().st_mtime
-                    marker = 'legacy:' + hashlib.sha256(json.dumps([o.get('timestamp'), values], separators=(',', ':')).encode()).hexdigest()
+                    marker = 'legacy:' + hashlib.sha256(
+                        json.dumps([o.get('timestamp'), values[:4]], separators=(',', ':')).encode('utf-8')).hexdigest()
                     changed = self.add(marker, stamp, info, delta) or changed
         return changed
 

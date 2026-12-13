@@ -152,9 +152,16 @@ class Bubble(QWidget):
         self.resize(int(w), int(h))
 
     def anchor_to(self, cx, bottom_y):
-        """把气泡的尖尖对准 (cx, bottom_y)。"""
+        """把气泡的尖尖对准 (cx, bottom_y)，并限制在屏幕可用区域内避免裁切。"""
+        from PySide6.QtCore import QPoint
+        from PySide6.QtGui import QGuiApplication
         x = int(cx - self.width() / 2)
         y = int(bottom_y - self.height())
+        sc = QGuiApplication.screenAt(QPoint(int(cx), int(bottom_y))) or QGuiApplication.primaryScreen()
+        if sc is not None:
+            area = sc.availableGeometry()
+            x = max(area.left() + 6, min(x, area.right() - self.width() - 6))
+            y = max(area.top() + 6, min(y, area.bottom() - self.height() - 6))
         if x != self.x() or y != self.y():
             self.move(x, y)
 

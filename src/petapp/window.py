@@ -39,7 +39,7 @@ from .approval import ApprovalCard
 from .bubble import Bubble
 from .common import (ACCENT_DEFAULT, APP_DIR, APP_VERSION, ASSET_DIR, DATA_DIR, DEFAULT_ASSET_DIR,
                      GLASS_OPACITY_DEFAULT, accent_palette, data_path, fmt_clock, fmt_money, fmt_span, fmt_tokens,
-                     get_theme, set_accent_color, set_glass_opacity, set_proxy, set_theme)
+                     get_theme, load_json, set_accent_color, set_glass_opacity, set_proxy, set_theme, style_menu)
 from .codex import CodexMonitor
 from .hud import QuotaHud
 from .server import BRIDGE, PENDING, STATUS, EventServer
@@ -393,11 +393,11 @@ class Pet(QWidget):
             except Exception:
                 pass
         if self.ai_mode_on:
+            QTimer.singleShot(300, self.on_quota)        # 先用上次存下的额度把血条画出来
             QTimer.singleShot(350, self.on_codex_quota)
-        if self.ai_mode_on:
             QTimer.singleShot(1500, self._auto_repair_hooks_path)
-        QTimer.singleShot(300, self.on_quota)        # 先用上次存下的额度把血条画出来
-        QTimer.singleShot(1800, self.refresh_gemini_local)
+            QTimer.singleShot(1800, self.refresh_gemini_local)
+        QTimer.singleShot(1600, self._auto_repair_vbs_paths)
 
         QTimer.singleShot(600, lambda: self.trigger("session_start", {}, from_hook=False))
         QTimer.singleShot(1400, self._maybe_show_welcome)
@@ -585,6 +585,8 @@ class Pet(QWidget):
     # ==================================================================
 
     def on_hook(self, p):
+        if not getattr(self, "ai_mode_on", True):
+            return
         if usage_cli.is_probe_cwd(p.get("cwd")):
             return                      # 桌宠自己读额度用的探测会话，不算真会话
         now = time.time()
@@ -794,6 +796,8 @@ class Pet(QWidget):
 
     def on_statusline(self, data):
         """命令行版 Claude Code 的状态栏数据：上下文用了多少、官方额度百分比。"""
+        if not getattr(self, "ai_mode_on", True):
+            return
         sid = data.get("session_id")
         s = self.tracker.sessions.get(sid) if sid else None
         if s is not None:
@@ -833,6 +837,9 @@ class Pet(QWidget):
     # ==================================================================
 
     def on_permission(self, rid, p):
+        if not getattr(self, "ai_mode_on", True):
+            PENDING.resolve(rid, None)
+            return
         now = time.time()
         upd = self.tracker.apply(dict(p, hook_event_name="PermissionRequest"), now)
         s = upd.get("session") if upd else None
@@ -1166,7 +1173,7 @@ class Pet(QWidget):
 
         def _finish(ok, detail):
             if callable(on_done):
-                QTimer.singleShot(0, lambda: on_done(ok, detail))
+                QTimer.singleShot(0, self, lambda: on_done(ok, detail))
 
         notify.dispatch_webhook_async(
             target, "Usage Pet · 测试推送", "连接正常！后续任务完成、等待确认或额度告急时会推送到这里。",
@@ -1230,7 +1237,7 @@ class Pet(QWidget):
             self.local_agents = all_snaps
             self.gemini_local = all_snaps.get("gemini_cli") or {"ready": True, "at": time.time(), "found": False, "days": {}, "sessions": []}
             self._gemini_scanning = False
-            QTimer.singleShot(0, self._on_extra_usage_updated)
+            QTimer.singleShot(0, self, self._on_extra_usage_updated)
 
         threading.Thread(target=_work, daemon=True).start()
 
@@ -1242,6 +1249,8 @@ class Pet(QWidget):
 
     def on_agent_event(self, data):
         """处理任意外部 Agent 通过 POST /agent/event 或 CLI 发来的状态与用量事件。"""
+        if not getattr(self, "ai_mode_on", True):
+            return
         if not isinstance(data, dict):
             return
         now = time.time()
@@ -1295,7 +1304,7 @@ class Pet(QWidget):
         self._refresh_views()
 
     def install_gemini_cli_hooks(self):
-        ok, path = agent_stats.install_gemini_hooks(port=self.port)
+        ok, path = agent_stats.install_gemini_hooks(port=self.port or 47828)
         if ok:
             self.play_once("cheer", "Gemini CLI 已自动接入啦！", hold_ms=3600)
         return ok, path
@@ -1304,7 +1313,7 @@ class Pet(QWidget):
         return agent_stats.uninstall_gemini_hooks()
 
     def install_cursor_hooks(self):
-        ok, path = agent_stats.install_cursor_hooks(port=self.port)
+        ok, path = agent_stats.install_cursor_hooks(port=self.port or 47828)
         if ok:
             self.play_once("cheer", "Cursor 已自动接入啦！", hold_ms=3600)
         return ok, path
@@ -1482,10 +1491,23 @@ class Pet(QWidget):
                         p.stop()
                     except Exception:
                         pass
+            if getattr(self, "sync", None) is not None:
+                try:
+                    self.sync.stop()
+                except Exception:
+                    pass
+            if getattr(self, "sync_agent", None) is not None:
+                try:
+                    self.sync_agent.stop()
+                except Exception:
+                    pass
+            self._drop_cards()
             if getattr(self, "hud", None) is not None and self.hud.isVisible():
                 self.hud.hide()
             if getattr(self, "strip", None) is not None:
                 self.strip.set_suppressed(True)
+            if getattr(self, "_pet_only_hidden", False):
+                self.set_pet_only_hidden(False)
             if announce:
                 self.play_once("wave", "已切换到纯桌宠陪伴模式，专心陪你喝水、站立和专注~", hold_ms=3600)
         else:
@@ -1493,11 +1515,25 @@ class Pet(QWidget):
                 self.usage.start()
             except Exception:
                 pass
-            try:
-                self.codex.start()
-            except Exception:
-                pass
+            if getattr(self, "codex_on", True):
+                try:
+                    self.codex.start()
+                except Exception:
+                    pass
             self.rebuild_providers()
+            if getattr(self, "sync_hub_on", False) and (self.sync is None or not self.sync.running):
+                try:
+                    self.start_sync_hub(quiet=True)
+                except Exception:
+                    pass
+            if getattr(self, "sync_agent", None) is not None:
+                try:
+                    from . import agent as sync_agent_mod
+                    acfg = sync_agent_mod.load_config()
+                    if acfg.get("enabled") and acfg.get("hub") and acfg.get("secret"):
+                        self.sync_agent.start(acfg)
+                except Exception:
+                    pass
             if getattr(self, "strip", None) is not None:
                 self.strip.set_suppressed(False)
             if announce:
@@ -1699,7 +1735,7 @@ class Pet(QWidget):
             self._handle_wellness_event(ev_name, payload)
 
     def _handle_wellness_event(self, ev_name, payload):
-        quiet = self.dnd or self.is_quiet_now()
+        quiet = self.dnd or self.is_quiet_now() or getattr(self, "_boss_hidden", False)
         use_card = bool(self.wellness.prefs.get("reminder_card_enabled", True)) and not getattr(self, "_boss_hidden", False)
         anchor = self.frameGeometry() if self.isVisible() else None
 
@@ -1765,7 +1801,7 @@ class Pet(QWidget):
             sat_m = payload.get("sat_min", self.wellness.prefs["sit_interval_min"])
             stand_m = payload.get("stand_min", self.wellness.prefs["stand_target_min"])
             msg = f"🧍 已经连续坐了 {sat_m} 分钟啦，站起来活动 {stand_m} 分钟吧~"
-            self.play_once("stretch", msg, hold_ms=5000)
+            self.play_once("wave", msg, hold_ms=5000)
             self._beep("waiting")
             self.notify_external("久坐提醒", msg)
             if use_card and not self.card.isVisible():
@@ -1821,11 +1857,16 @@ class Pet(QWidget):
             if pill.isVisible():
                 pill.hide()
             return
+        focus_phase = getattr(self, "focus_phase", "work")
+        focus_total = (
+            int(getattr(self, "focus_minutes", 25)) if focus_phase == "work" else FOCUS_REST_MIN
+        ) * 60
         info = w.active_countdown(
             now=now,
             focus_on=bool(getattr(self, "focus_on", False)),
-            focus_phase=getattr(self, "focus_phase", "work"),
+            focus_phase=focus_phase,
             focus_end=float(getattr(self, "focus_end", 0.0) or 0.0),
+            focus_total_s=focus_total,
         )
         if not info:
             if pill.isVisible():
@@ -1961,7 +2002,7 @@ class Pet(QWidget):
 
     def _on_sync_agent_status_bg(self, _snap):
         # 后台线程安全地通知主线程刷新多设备页
-        QTimer.singleShot(0, self._refresh_devices_ui)
+        QTimer.singleShot(0, self, self._refresh_devices_ui)
 
     def _refresh_devices_ui(self):
         if self.panel is not None and self.panel.isVisible():
@@ -2024,6 +2065,8 @@ class Pet(QWidget):
         self.open_panel(force_show=True, tab="devices")
 
     def on_quota(self):
+        if not getattr(self, "ai_mode_on", True):
+            return
         five = self.usage.window("five_hour")
         week = self.usage.window("seven_day")
         stale = bool(self.usage.quota_error) or self.usage.quota_age() > 20 * 60
@@ -2042,6 +2085,8 @@ class Pet(QWidget):
         STATUS["usage"] = self.usage.cli_summary()
 
     def on_local_usage(self):
+        if not getattr(self, "ai_mode_on", True):
+            return
         STATUS["usage"] = self.usage.cli_summary()
         self.hud.set_claude_tip(self.usage.tooltip())
         self._check_daily_budget()
@@ -2257,15 +2302,18 @@ class Pet(QWidget):
             self._overlay_until = 0.0
             self._apply_state(self.base_state)
 
+        if now < self._last_sweep:
+            self._last_sweep = now
         if now - self._last_sweep >= 1.0:
             self._last_sweep = now
             self._sweep(now)
             # 额度到点重置了：马上把血条改成"已重置，等刷新"，并在 3 秒后主动拉取一次最新满血额度
-            five_reset = self.hud.five_reset
-            if five_reset and five_reset < now and not getattr(self.hud, "after_reset", False):
-                self.on_quota()
-                if getattr(self, "fetch_quota_on", True):
-                    QTimer.singleShot(3000, lambda: self.usage.refresh_quota(force=True))
+            if getattr(self, "ai_mode_on", True):
+                five_reset = self.hud.five_reset
+                if five_reset and five_reset < now and not getattr(self.hud, "after_reset", False):
+                    self.on_quota()
+                    if getattr(self, "fetch_quota_on", True):
+                        QTimer.singleShot(3000, lambda: self.usage.refresh_quota(force=True))
 
         self._poll_focus(now)
         if self.ambient_on:
@@ -2320,6 +2368,8 @@ class Pet(QWidget):
             self._stats_day = self._today()
             self.stats = {}
             self._save_stats()
+            if getattr(self, "wellness", None) is not None:
+                self.wellness.touch_daily_greeting(now)
         self._poll_wellness(now)
         self.tracker.cleanup(self.idle_cleanup_min * 60, now)
         if getattr(self, "ai_mode_on", True) and now - getattr(self, "_status_files_at", 0) > 5:
@@ -2554,7 +2604,8 @@ class Pet(QWidget):
             self.spawn_particles("star", 5)
             if not self._celebrate_level_up(res):
                 self.play_once("done", f"🍅 {self.focus_minutes} 分钟专注完成！歇 {FOCUS_REST_MIN} 分钟吧~")
-                self._beep("done")
+                if not (self.dnd or self.is_quiet_now(now) or getattr(self, "_boss_hidden", False)):
+                    self._beep("done")
             self._notify_wellness_panel()
         else:
             self.focus_phase = "work"
@@ -3023,10 +3074,12 @@ class Pet(QWidget):
             self.hud.hide()
         self._hud_hover_until = 0.0
         self.bubble.dismiss()
+        menu = self.build_menu()
         try:
-            self.build_menu().exec(event.globalPos())
+            menu.exec(event.globalPos())
         finally:
             self._menu_open = False
+            menu.deleteLater()
 
     def wheelEvent(self, event):
         """滚轮直接调大小。"""
@@ -3139,28 +3192,6 @@ class Pet(QWidget):
 
     def build_menu(self):
         menu = QMenu(self)
-        from .common import is_glass_theme
-        if is_glass_theme(self.theme):
-            menu.setAttribute(Qt.WA_TranslucentBackground, True)
-            ap = accent_palette(dark=(self.theme == "glass_dark"))
-            sr, sg, sb = ap["solid"]
-            tr, tg, tb = ap["text"]
-            if self.theme == "glass_dark":
-                menu.setStyleSheet(
-                    "QMenu { background: rgba(16, 22, 36, 188); color: rgb(246, 250, 255); "
-                    "border: 1px solid rgba(255, 255, 255, 68); border-radius: 12px; padding: 4px; }"
-                    "QMenu::item { padding: 5px 14px; border-radius: 7px; }"
-                    f"QMenu::item:selected {{ background: rgba({sr}, {sg}, {sb}, 72); }}"
-                    "QMenu::separator { height: 1px; background: rgba(255, 255, 255, 34); margin: 4px 8px; }"
-                )
-            else:
-                menu.setStyleSheet(
-                    "QMenu { background: rgba(246, 249, 255, 196); color: rgb(20, 28, 42); "
-                    "border: 1px solid rgba(255, 255, 255, 215); border-radius: 12px; padding: 4px; }"
-                    "QMenu::item { padding: 5px 14px; border-radius: 7px; }"
-                    f"QMenu::item:selected {{ background: rgba({sr}, {sg}, {sb}, 36); color: rgb({tr}, {tg}, {tb}); }}"
-                    "QMenu::separator { height: 1px; background: rgba(130, 152, 188, 60); margin: 4px 8px; }"
-                )
         ai_on = bool(getattr(self, "ai_mode_on", True))
         w = getattr(self, "wellness", None)
         self._info(menu, f"当前：{STATES[self.state]['label']}{self.focus_left_text()}")
@@ -3331,6 +3362,7 @@ class Pet(QWidget):
         act = QAction("退出", menu)
         act.triggered.connect(self.quit_app)
         menu.addAction(act)
+        style_menu(menu, self.theme)
         return menu
 
     def add_extra_root(self):
@@ -3921,6 +3953,41 @@ class Pet(QWidget):
         except Exception:
             pass
 
+    def _auto_repair_vbs_paths(self):
+        """升级改名为 usage-pet.exe 后，静默修复开机自启 claude-pet.vbs 与 wake.vbs 中指向旧名或非 UTF-16 的脚本。"""
+        if not sys.platform.startswith("win"):
+            return
+        try:
+            startup = self._startup_path()
+            if startup and os.path.isfile(startup):
+                raw = b""
+                try:
+                    with open(startup, "rb") as fh:
+                        raw = fh.read()
+                except OSError:
+                    raw = b""
+                text = raw.decode("utf-16", "ignore") if raw.startswith((b"\xff\xfe", b"\xfe\xff")) else raw.decode("utf-8", "ignore")
+                cur_exe = sys.executable if getattr(sys, "frozen", False) else ""
+                needs_fix = (
+                    (not raw.startswith(b"\xff\xfe"))
+                    or (cur_exe and "claude-pet.exe" in text.lower() and os.path.basename(cur_exe).lower() != "claude-pet.exe")
+                )
+                if needs_fix:
+                    self._write_autostart_vbs(startup)
+        except Exception:
+            pass
+        try:
+            wake_vbs = os.path.join(APP_DIR, "wake.vbs")
+            if os.path.isfile(wake_vbs):
+                with open(wake_vbs, "rb") as fh:
+                    raw = fh.read()
+                text = raw.decode("utf-16", "ignore") if raw.startswith((b"\xff\xfe", b"\xfe\xff")) else raw.decode("utf-8", "ignore")
+                if (not raw.startswith(b"\xff\xfe")) or ("claude-pet.exe" in text.lower() and os.path.isfile(os.path.join(APP_DIR, "usage-pet.exe"))):
+                    from . import install_hooks
+                    install_hooks.write_wake_script()
+        except Exception:
+            pass
+
     def connect_claude_hooks(self, quiet=False):
         from . import install_hooks
         ok, msg = install_hooks.install_hooks_api(
@@ -4204,7 +4271,10 @@ class Pet(QWidget):
         notes = (info.get("body") or "").strip()
         if len(notes) > 420:
             notes = notes[:420].rstrip() + "…"
-        mode = "便携版自动下载替换并重启" if getattr(sys, "frozen", False) else "源码版 git pull 并重启"
+        if getattr(sys, "frozen", False):
+            mode = "便携版自动下载替换并重启" if sys.platform.startswith("win") else "前往 GitHub Releases 下载最新安装包"
+        else:
+            mode = "源码版 git pull 并重启"
         self._set_update_ui(f"发现新版本 {tag}{pre}，等待确认更新", busy=False)
 
         # 使用非模态 + 置顶窗口：不会锁死桌宠右键菜单，且能直接浮到前台全屏窗口之上
@@ -4247,6 +4317,11 @@ class Pet(QWidget):
             self.anim.release()
             updater.launch_windows_update(script_path, APP_DIR)
         except Exception as err:
+            try:
+                self.anim.reload()
+                self._apply_state(self.state, force=True)
+            except Exception:
+                pass
             self._set_update_ui(f"启动更新脚本失败：{err}", busy=False)
             self.say(f"启动更新失败：{err}", 6000)
             return
@@ -4416,6 +4491,26 @@ class Pet(QWidget):
         path = self._startup_path()
         return bool(path) and os.path.exists(path)
 
+    def _write_autostart_vbs(self, path):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        extra_env = ""
+        if getattr(sys, "frozen", False):
+            cmd = f'"""{sys.executable}"""'
+        else:
+            pyw = sys.executable.replace("python.exe", "pythonw.exe")
+            src_dir = os.path.join(APP_DIR, "src")
+            extra_env = f'sh.Environment("PROCESS")("PYTHONPATH") = "{src_dir}"\r\n'
+            cmd = f'"""{pyw}"" -m petapp"'
+        script = (
+            'Set sh = CreateObject("WScript.Shell")\r\n'
+            f'sh.CurrentDirectory = "{APP_DIR}"\r\n'
+            f"{extra_env}"
+            f'sh.Run {cmd}, 0, False\r\n'
+        )
+        # UTF-16LE with BOM：确保 Windows Script Host (wscript.exe) 正确解析含中文的路径
+        with open(path, "w", encoding="utf-16", newline="") as fh:
+            fh.write(script)
+
     def set_autostart(self, enabled):
         path = self._startup_path()
         if not path:
@@ -4423,23 +4518,7 @@ class Pet(QWidget):
             return
         try:
             if enabled:
-                os.makedirs(os.path.dirname(path), exist_ok=True)
-                extra_env = ""
-                if getattr(sys, "frozen", False):
-                    cmd = f'"""{sys.executable}"""'
-                else:
-                    pyw = sys.executable.replace("python.exe", "pythonw.exe")
-                    src_dir = os.path.join(APP_DIR, "src")
-                    extra_env = f'sh.Environment("PROCESS")("PYTHONPATH") = "{src_dir}"\r\n'
-                    cmd = f'"""{pyw}"" -m petapp"'
-                script = (
-                    'Set sh = CreateObject("WScript.Shell")\r\n'
-                    f'sh.CurrentDirectory = "{APP_DIR}"\r\n'
-                    f"{extra_env}"
-                    f'sh.Run {cmd}, 0, False\r\n'
-                )
-                with open(path, "w", encoding="utf-8") as fh:
-                    fh.write(script)
+                self._write_autostart_vbs(path)
                 self.say("好，开机就来陪你", 3000)
             else:
                 if os.path.exists(path):
@@ -4492,10 +4571,17 @@ class Pet(QWidget):
             self.hud.hide()
         self._hud_hover_until = 0.0
         self._tray_menu.clear()
+        old_keep = getattr(self, "_tray_keep", None)
         fresh = self.build_menu()
         for act in fresh.actions():
             self._tray_menu.addAction(act)
+        style_menu(self._tray_menu, self.theme)
         self._tray_keep = fresh
+        if old_keep is not None and old_keep is not fresh:
+            try:
+                old_keep.deleteLater()
+            except RuntimeError:
+                pass
 
     def _update_tray(self, force_tip=False):
         if self.tray is None:
@@ -4547,6 +4633,8 @@ class Pet(QWidget):
         elif reason == QSystemTrayIcon.DoubleClick:
             if self._boss_hidden:
                 self.toggle_boss_hide()
+            if getattr(self, "_pet_only_hidden", False):
+                self.set_pet_only_hidden(False)
             self.show()
             self.raise_()
             self.reset_position()
@@ -4674,6 +4762,8 @@ class Pet(QWidget):
             self.say("我出来啦~", 2200)
         if getattr(self, "ai_mode_on", True) and getattr(self, "strip", None) is not None and not self._boss_hidden:
             self.strip.apply_visibility()
+            if hasattr(self.strip, "_sync_timers"):
+                self.strip._sync_timers()
         if self.card.isVisible():
             self._place_card()
         if self.panel is not None and self.panel.isVisible():
@@ -4725,10 +4815,18 @@ class Pet(QWidget):
         if not path.lower().endswith(".zip"):
             path += ".zip"
         try:
+            # 导出前先落盘当前内存状态，确保最新打卡、统计与同步数据全部进入备份
+            self._save_stats()
+            if getattr(self, "wellness", None) is not None:
+                self.wellness.save()
+            if getattr(self, "sync_store", None) is not None:
+                self.sync_store.save()
+            self.settings.sync()
             manifest = backup.export_backup(
                 path, data_dir=DATA_DIR, asset_dir=ASSET_DIR,
                 settings_dict=self._collect_settings_dict(),
                 include_secrets=bool(include_secrets),
+                secret_store=getattr(self, "secrets", None),
             )
         except Exception as exc:
             QMessageBox.warning(self.panel or self, "导出失败", f"备份导出失败：{exc}")
@@ -4756,8 +4854,19 @@ class Pet(QWidget):
         try:
             if hasattr(self, "anim") and hasattr(self.anim, "release"):
                 self.anim.release()
-            res = backup.import_backup(path, data_dir=DATA_DIR, asset_dir=ASSET_DIR)
+            res = backup.import_backup(
+                path, data_dir=DATA_DIR, asset_dir=ASSET_DIR,
+                secret_store=getattr(self, "secrets", None),
+            )
+            inc_sec = bool((res.get("manifest") or {}).get("include_secrets"))
             for k, v in (res.get("settings") or {}).items():
+                if not inc_sec:
+                    lk = str(k).lower()
+                    if (lk == "webhook_url" or any(t in lk for t in ("secret", "token", "password", "api_key", "apikey"))) and v == "":
+                        if self.settings.value(k, ""):
+                            continue
+                    if isinstance(v, str) and "***@" in v and self.settings.value(k, ""):
+                        continue
                 self.settings.setValue(k, v)
             self.settings.sync()
         except Exception as exc:
@@ -4766,21 +4875,32 @@ class Pet(QWidget):
                 self._apply_state(self.state, force=True)
             QMessageBox.warning(self.panel or self, "导入失败", f"备份恢复失败：{exc}")
             return False
-        # 立即热重载主题、玻璃透明度、台词/静音时段、皮肤、来源与快捷键
+        # 立即热重载主题、玻璃透明度、台词/静音时段、代理/提醒/预算、皮肤、数据、来源与快捷键
         new_theme = str(self.settings.value("theme", self.theme) or "light")
         self.set_theme_mode(new_theme)
         self.set_accent_color(self.settings.value("accent_color", self.accent_color))
         self.set_glass_opacity(self.settings.value("glass_opacity", self.glass_opacity))
+        set_proxy(self.settings.value("proxy_url", ""))
         self.dialogue_pack = str(self.settings.value("dialogue_pack", "default") or "default")
         self.quiet_hours_on = self.settings.value("quiet_hours_on", False, type=bool)
         self.quiet_start_hour = int(self.settings.value("quiet_start_hour", 23) or 23) % 24
         self.quiet_end_hour = int(self.settings.value("quiet_end_hour", 8) or 8) % 24
         self.sound_done_path = str(self.settings.value("sound_done_path", "") or "")
         self.sound_waiting_path = str(self.settings.value("sound_waiting_path", "") or "")
+        self.toast_on = self.settings.value("toast_notify", False, type=bool)
+        self.webhook_on = self.settings.value("webhook_notify", False, type=bool)
+        self.webhook_url = str(self.settings.value("webhook_url", "") or "")
+        self.daily_budget_usd = float(self.settings.value("daily_budget_usd", 0.0) or 0.0)
+        self.monthly_budget_usd = float(self.settings.value("monthly_budget_usd", 0.0) or 0.0)
+        self._load_stats()
+        if getattr(self, "sync_store", None) is not None and hasattr(self.sync_store, "reload"):
+            self.sync_store.reload()
         new_skin = str(self.settings.value("skin", self.skin) or "default")
         self.set_skin(new_skin)
         if getattr(self, "wellness", None) is not None:
             self.wellness.load()
+            self.wellness.reset_reminder_clocks()
+            self.sit_reminder_on = bool(self.wellness.prefs["sit_enabled"])
             self.ambient.long_sit_s = self.wellness.prefs["sit_interval_min"] * 60
         want_ai = self.settings.value("ai_mode_on", self.ai_mode_on, type=bool)
         if want_ai != self.ai_mode_on:
@@ -4803,7 +4923,15 @@ class Pet(QWidget):
         return True
 
     # ==================================================================
+    def closeEvent(self, event):
+        if not getattr(self, "_quitting", False):
+            self.quit_app()
+        event.accept()
+
     def quit_app(self):
+        if getattr(self, "_quitting", False):
+            return
+        self._quitting = True
         self._save_position()
         self._save_stats()
         if getattr(self, "wellness", None) is not None:

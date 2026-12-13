@@ -81,7 +81,13 @@ jobs:
             throw "usage-pet.exe crashed on startup (exit code $($p.ExitCode))"
           }
           Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
-          Remove-Item -LiteralPath .\dist\usage-pet\data -Recurse -Force -ErrorAction SilentlyContinue
+          try { [void]$p.WaitForExit(5000) } catch {}
+          if (Test-Path -LiteralPath .\dist\usage-pet\data) {
+            Remove-Item -LiteralPath .\dist\usage-pet\data -Recurse -Force
+          }
+          if (Test-Path -LiteralPath .\dist\usage-pet\data) {
+            throw "Failed to clean .\dist\usage-pet\data before Inno Setup packaging"
+          }
 
       - name: Build Windows One-Click Installer (Inno Setup)
         shell: pwsh

@@ -52,6 +52,8 @@ class SysInfo:
         self._cpu_fallback = cpu_fallback
         self._net = None
         self._thread = None
+        self._lock = threading.Lock()
+        self._stop_ev = threading.Event()
         self._gpu_tool = shutil.which("nvidia-smi")
         if psutil is not None:
             try:
@@ -60,41 +62,68 @@ class SysInfo:
                 pass
 
     def set_active(self, on):
-        self.active = bool(on)
-        if self.active and (self._thread is None or not self._thread.is_alive()):
-            self._thread = threading.Thread(target=self._loop, daemon=True)
-            self._thread.start()
+        want = bool(on)
+        with self._lock:
+            self.active = want
+            if want:
+                self._stop_ev.clear()
+                if self._thread is None or not self._thread.is_alive():
+                    stop_ev = self._stop_ev
+                    self._thread = threading.Thread(target=self._loop, args=(stop_ev,), daemon=True)
+                    self._thread.start()
+            else:
+                self._stop_ev.set()
 
-    def _loop(self):
-        while self.active:
+    def _loop(self, stop_ev=None):
+        ev = stop_ev or self._stop_ev
+        while self.active and not ev.is_set():
             try:
                 self.data = self.sample()
             except Exception:
                 pass
-            time.sleep(2.0)
+            ev.wait(2.0)
 
     def sample(self):
         d = {"at": time.time()}
         if psutil is not None:
-            d["cpu"] = psutil.cpu_percent(interval=None)
-            vm = psutil.virtual_memory()
-            d["mem"] = (vm.used, vm.total, vm.percent)
-            drive = (os.environ.get("SystemDrive") or "C:") + "\\" if IS_WIN else "/"
-            du = psutil.disk_usage(drive)
-            d["disk"] = (du.used, du.total, du.percent, drive.rstrip("\\"))
+            try:
+                d["cpu"] = psutil.cpu_percent(interval=None)
+            except Exception:
+                pass
+            try:
+                vm = psutil.virtual_memory()
+                d["mem"] = (vm.used, vm.total, vm.percent)
+            except Exception:
+                pass
+            try:
+                drive = (os.environ.get("SystemDrive") or "C:") + "\\" if IS_WIN else "/"
+                du = psutil.disk_usage(drive)
+                d["disk"] = (du.used, du.total, du.percent, drive.rstrip("\\"))
+            except Exception:
+                pass
             try:
                 bat = psutil.sensors_battery()
             except Exception:
                 bat = None
             if bat is not None:
                 d["battery"] = (bat.percent, bat.power_plugged, bat.secsleft)
-            io = psutil.net_io_counters()
-            now = time.time()
-            if self._net is not None and now > self._net[0]:
-                dt = now - self._net[0]
-                d["net"] = ((io.bytes_sent - self._net[1]) / dt, (io.bytes_recv - self._net[2]) / dt)
-            self._net = (now, io.bytes_sent, io.bytes_recv)
-            d["boot"] = psutil.boot_time()
+            try:
+                io = psutil.net_io_counters()
+                if io is not None:
+                    now = time.time()
+                    if self._net is not None and now > self._net[0]:
+                        dt = now - self._net[0]
+                        d["net"] = (
+                            max(0.0, (io.bytes_sent - self._net[1]) / dt),
+                            max(0.0, (io.bytes_recv - self._net[2]) / dt),
+                        )
+                    self._net = (now, io.bytes_sent, io.bytes_recv)
+            except Exception:
+                pass
+            try:
+                d["boot"] = psutil.boot_time()
+            except Exception:
+                pass
         else:
             mem = _memory_fallback()
             if mem:
@@ -108,6 +137,11 @@ class SysInfo:
         return d
 
     def _gpu(self):
+        def _f(val, default=0.0):
+            try:
+                return float(val)
+            except (TypeError, ValueError):
+                return default
         try:
             out = subprocess.run(
                 [self._gpu_tool, "--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu",
@@ -115,10 +149,15 @@ class SysInfo:
                 capture_output=True, text=True, timeout=3,
                 creationflags=CREATE_NO_WINDOW if IS_WIN else 0,
             )
-            first = (out.stdout or "").strip().splitlines()[0]
-            name, util, used, total, temp = [x.strip() for x in first.split(",")[:5]]
-            return {"name": name, "util": float(util), "mem_used": float(used), "mem_total": float(total),
-                    "temp": float(temp)}
+            lines = [ln for ln in (out.stdout or "").strip().splitlines() if ln.strip()]
+            if not lines:
+                return None
+            parts = [x.strip() for x in lines[0].split(",")]
+            if len(parts) < 5:
+                return None
+            name, util, used, total, temp = parts[:5]
+            return {"name": name, "util": _f(util), "mem_used": _f(used), "mem_total": _f(total),
+                    "temp": _f(temp)}
         except Exception:
             return None
 

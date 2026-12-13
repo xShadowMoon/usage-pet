@@ -129,6 +129,8 @@ class WellnessStore:
         self._water_next_due = now + self.prefs["water_interval_min"] * 60
         self._eye_next_due = now + self.prefs["eye_interval_min"] * 60
         self._offwork_fired_day = ""
+        self._was_away = False
+        self._away_started_at = 0.0
 
         # 站立倒计时
         self.stand_state = "idle"     # idle | running | paused
@@ -199,15 +201,18 @@ class WellnessStore:
             self.todos = out
         saved_bond = raw.get("bond")
         if isinstance(saved_bond, dict):
-            self.bond["xp"] = max(0, int(saved_bond.get("xp", 0) or 0))
+            self.bond["xp"] = _clamp_int(saved_bond.get("xp", 0), 0, 10**9, 0)
             seen = saved_bond.get("days_seen")
             if isinstance(seen, list):
                 self.bond["days_seen"] = sorted({str(d) for d in seen if isinstance(d, str) and len(d) == 10})[-3650:]
             self.bond["last_feed_day"] = str(saved_bond.get("last_feed_day") or "")
-            self.bond["feeds_today"] = max(0, int(saved_bond.get("feeds_today", 0) or 0))
+            self.bond["feeds_today"] = _clamp_int(saved_bond.get("feeds_today", 0), 0, 1000, 0)
             self.bond["last_pat_day"] = str(saved_bond.get("last_pat_day") or "")
-            self.bond["pat_xp_today"] = max(0, int(saved_bond.get("pat_xp_today", 0) or 0))
-            self.bond["last_pat_xp_at"] = float(saved_bond.get("last_pat_xp_at", 0.0) or 0.0)
+            self.bond["pat_xp_today"] = _clamp_int(saved_bond.get("pat_xp_today", 0), 0, 1000, 0)
+            try:
+                self.bond["last_pat_xp_at"] = float(saved_bond.get("last_pat_xp_at", 0.0) or 0.0)
+            except (TypeError, ValueError):
+                self.bond["last_pat_xp_at"] = 0.0
 
     def save(self):
         # 仅保留近 400 天记录防止文件无限膨胀
@@ -254,12 +259,15 @@ class WellnessStore:
         old_water = self.prefs["water_interval_min"]
         old_eye = self.prefs["eye_interval_min"]
         old_off = self.prefs["offwork_time"]
+        old_sit_on = bool(self.prefs["sit_enabled"])
+        old_water_on = bool(self.prefs["water_enabled"])
+        old_eye_on = bool(self.prefs["eye_enabled"])
         self._apply_prefs_dict(updates, save=True)
-        if self.prefs["sit_interval_min"] != old_sit or updates.get("sit_enabled"):
+        if self.prefs["sit_interval_min"] != old_sit or (not old_sit_on and self.prefs["sit_enabled"]):
             self._sit_next_due = now + self.prefs["sit_interval_min"] * 60
-        if self.prefs["water_interval_min"] != old_water or updates.get("water_enabled"):
+        if self.prefs["water_interval_min"] != old_water or (not old_water_on and self.prefs["water_enabled"]):
             self._water_next_due = now + self.prefs["water_interval_min"] * 60
-        if self.prefs["eye_interval_min"] != old_eye or updates.get("eye_enabled"):
+        if self.prefs["eye_interval_min"] != old_eye or (not old_eye_on and self.prefs["eye_enabled"]):
             self._eye_next_due = now + self.prefs["eye_interval_min"] * 60
         if self.prefs["offwork_time"] != old_off:
             self._offwork_fired_day = ""
@@ -749,7 +757,7 @@ class WellnessStore:
                 break
         return streak
 
-    def active_countdown(self, now=None, focus_on=False, focus_phase="work", focus_end=0.0):
+    def active_countdown(self, now=None, focus_on=False, focus_phase="work", focus_end=0.0, focus_total_s=0):
         """返回当前最优先展示在桌宠头顶微胶囊里的倒计时字典，没有则返回 None。"""
         now = time.time() if now is None else now
         if self.stand_state in ("running", "paused"):
@@ -765,7 +773,8 @@ class WellnessStore:
         if focus_on and focus_end > now:
             rem = max(0, int(focus_end - now))
             icon = "🍅 专注" if focus_phase == "work" else "☕ 休息"
-            return {"kind": "focus", "text": f"{icon} {fmt_mmss(rem)}", "rem": rem, "total": max(1, rem)}
+            total = max(rem, int(focus_total_s or 0), 1)
+            return {"kind": "focus", "text": f"{icon} {fmt_mmss(rem)}", "rem": rem, "total": total}
         return None
 
     # ------------------------------------------------------------------
@@ -794,9 +803,29 @@ class WellnessStore:
             self.cancel_alarm()
             events.append(("alarm_done", {"label": label}))
 
-        # 人不在电脑前时暂停周期提醒，防止回来一瞬间堆满弹窗
+        # 人不在电脑前时暂停周期提醒，回来后按离开时长顺延/重置，防止一回来堆满弹窗
         if away:
+            if not self._was_away:
+                self._was_away = True
+                self._away_started_at = now
             return events
+        if self._was_away:
+            self._was_away = False
+            gone = max(0.0, now - (self._away_started_at or now))
+            self._away_started_at = 0.0
+            if gone >= 300.0:
+                # 离开超过 5 分钟算自然起身休息，重新计算久坐与护眼周期
+                self._sit_active_since = now
+                self._sit_next_due = now + self.prefs["sit_interval_min"] * 60
+                self._eye_next_due = now + self.prefs["eye_interval_min"] * 60
+            else:
+                self._sit_next_due = max(self._sit_next_due + gone, now + 60.0)
+                self._eye_next_due = max(self._eye_next_due + gone, now + 60.0)
+            if self._water_next_due <= now:
+                # 若离开期间错过喝水提醒，回到电脑后缓冲 3 分钟温和提醒，不与其他弹窗撞车
+                self._water_next_due = now + 180.0
+            else:
+                self._water_next_due += gone
 
         # 4. 久坐提醒（若正在站立就不重复提醒）
         if self.prefs.get("sit_enabled") and self.stand_state == "idle":

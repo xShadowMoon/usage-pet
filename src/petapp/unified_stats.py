@@ -62,69 +62,75 @@ def _extract_sync_days(sync_store):
         if lock is not None:
             lock.acquire()
         try:
-            raw_devs = dict(getattr(sync_store, "devices", {}) or {})
+            raw_devs = getattr(sync_store, "devices", {}) or {}
+            for did, dev in raw_devs.items():
+                if not isinstance(dev, dict):
+                    continue
+                name = str(dev.get("name") or did[:8])
+                last_seen = float(dev.get("last_seen") or 0)
+                online = (now - last_seen) < 15 * 60 if last_seen else False
+                dev_days_c = dev.get("days") or {}
+                dev_days_x = dev.get("codex") or {}
+                meta_days_c = {}
+                meta_days_x = {}
+                for day, d in dev_days_c.items():
+                    if not isinstance(d, dict):
+                        continue
+                    inp = int(d.get("in", 0))
+                    out_t = int(d.get("out", 0))
+                    cr = int(d.get("cr", 0))
+                    cw = int(d.get("cw", 0))
+                    tok = inp + out_t + cr + cw
+                    cost = float(d.get("cost", 0.0))
+                    meta_days_c[day] = {
+                        "in": inp, "out": out_t, "cr": cr, "cw": cw,
+                        "cost": cost, "msgs": int(d.get("msgs", 0)),
+                    }
+                    cur = claude_days.setdefault(day, {"tokens": 0, "cost": 0.0, "in": 0, "out": 0, "cr": 0, "cw": 0,
+                                                       "msgs": 0, "models": {}, "projects": {}})
+                    cur["tokens"] += tok
+                    cur["cost"] += cost
+                    cur["in"] += inp
+                    cur["out"] += out_t
+                    cur["cr"] += cr
+                    cur["cw"] += cw
+                    cur["msgs"] += int(d.get("msgs", 0))
+                    for m, vals in (d.get("models") or {}).items():
+                        mv = cur["models"].setdefault(m, [0.0, 0, 0])
+                        if isinstance(vals, (list, tuple)) and len(vals) >= 2:
+                            mv[0] += float(vals[0])
+                            mv[1] += int(vals[1])
+                            if len(vals) >= 3:
+                                mv[2] += int(vals[2])
+                    for pr, vals in (d.get("projects") or {}).items():
+                        pv = cur["projects"].setdefault(pr, [0.0, 0])
+                        if isinstance(vals, (list, tuple)) and len(vals) >= 2:
+                            pv[0] += float(vals[0])
+                            pv[1] += int(vals[1])
+                for day, vals in dev_days_x.items():
+                    if isinstance(vals, (list, tuple)) and len(vals) >= 4:
+                        inp, out_t, cached, reason = int(vals[0]), int(vals[1]), int(vals[2]), int(vals[3])
+                        meta_days_x[day] = [inp, out_t, cached, reason]
+                        tok = inp + out_t
+                        cur = codex_days.setdefault(day, {"tokens": 0, "in": 0, "out": 0, "cached": 0, "reasoning": 0,
+                                                          "msgs": 0, "models": {}})
+                        cur["tokens"] += tok
+                        cur["in"] += inp
+                        cur["out"] += out_t
+                        cur["cached"] += cached
+                        cur["reasoning"] += reason
+                devices_meta.append({
+                    "id": did,
+                    "name": name,
+                    "online": online,
+                    "days": meta_days_c,
+                    "codex": meta_days_x,
+                })
         finally:
             if lock is not None:
                 lock.release()
     except Exception:
         return {}, {}, []
-
-    for did, dev in raw_devs.items():
-        if not isinstance(dev, dict):
-            continue
-        name = str(dev.get("name") or did[:8])
-        last_seen = float(dev.get("last_seen") or 0)
-        online = (now - last_seen) < 15 * 60 if last_seen else False
-        dev_days_c = dev.get("days") or {}
-        dev_days_x = dev.get("codex") or {}
-        devices_meta.append({
-            "id": did,
-            "name": name,
-            "online": online,
-            "days": dev_days_c,
-            "codex": dev_days_x,
-        })
-        for day, d in dev_days_c.items():
-            if not isinstance(d, dict):
-                continue
-            inp = int(d.get("in", 0))
-            out_t = int(d.get("out", 0))
-            cr = int(d.get("cr", 0))
-            cw = int(d.get("cw", 0))
-            tok = inp + out_t + cr + cw
-            cost = float(d.get("cost", 0.0))
-            cur = claude_days.setdefault(day, {"tokens": 0, "cost": 0.0, "in": 0, "out": 0, "cr": 0, "cw": 0,
-                                               "msgs": 0, "models": {}, "projects": {}})
-            cur["tokens"] += tok
-            cur["cost"] += cost
-            cur["in"] += inp
-            cur["out"] += out_t
-            cur["cr"] += cr
-            cur["cw"] += cw
-            cur["msgs"] += int(d.get("msgs", 0))
-            for m, vals in (d.get("models") or {}).items():
-                mv = cur["models"].setdefault(m, [0.0, 0, 0])
-                if isinstance(vals, (list, tuple)) and len(vals) >= 2:
-                    mv[0] += float(vals[0])
-                    mv[1] += int(vals[1])
-                    if len(vals) >= 3:
-                        mv[2] += int(vals[2])
-            for pr, vals in (d.get("projects") or {}).items():
-                pv = cur["projects"].setdefault(pr, [0.0, 0])
-                if isinstance(vals, (list, tuple)) and len(vals) >= 2:
-                    pv[0] += float(vals[0])
-                    pv[1] += int(vals[1])
-        for day, vals in dev_days_x.items():
-            if isinstance(vals, (list, tuple)) and len(vals) >= 4:
-                inp, out_t, cached, reason = int(vals[0]), int(vals[1]), int(vals[2]), int(vals[3])
-                tok = inp + out_t
-                cur = codex_days.setdefault(day, {"tokens": 0, "in": 0, "out": 0, "cached": 0, "reasoning": 0,
-                                                  "msgs": 0, "models": {}})
-                cur["tokens"] += tok
-                cur["in"] += inp
-                cur["out"] += out_t
-                cur["cached"] += cached
-                cur["reasoning"] += reason
     return claude_days, codex_days, devices_meta
 
 
@@ -243,9 +249,23 @@ def build_unified_stats(claude_local=None, codex_local=None, sync_store=None,
     wh_map = {}
     for aid, ag in (webhook_usage or {}).items():
         if isinstance(ag, dict):
+            days_copy = {}
+            for k, v in (ag.get("days") or {}).items():
+                if not isinstance(v, dict):
+                    continue
+                dv = dict(v)
+                dv["models"] = {
+                    str(mk): list(mv) if isinstance(mv, (list, tuple)) else mv
+                    for mk, mv in (v.get("models") or {}).items()
+                }
+                dv["projects"] = {
+                    str(pk): list(pv) if isinstance(pv, (list, tuple)) else pv
+                    for pk, pv in (v.get("projects") or {}).items()
+                }
+                days_copy[k] = dv
             wh_map[str(aid)] = {
                 "name": ag.get("name") or aid,
-                "days": {k: dict(v) for k, v in (ag.get("days") or {}).items() if isinstance(v, dict)},
+                "days": days_copy,
                 "sessions": list(ag.get("sessions") or []),
                 "note": "通过通用 Agent 接口汇报",
             }

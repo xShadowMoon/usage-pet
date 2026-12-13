@@ -79,6 +79,8 @@ class AntigravityProvider(PollingProvider):
         if self.mode in ("auto", "oauth"):
             if cred is None:
                 if rpc_err is not None:
+                    if getattr(rpc_err, "kind", "") != "offline":
+                        raise self._wrap_err(rpc_err)
                     raise ProviderError(
                         "offline",
                         "未检测到运行中的 Antigravity CLI；打开 agy 或在面板连接 Google 账号即可查看",

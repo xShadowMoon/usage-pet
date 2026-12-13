@@ -107,8 +107,15 @@ class QuotaHud(QWidget):
         self._update_tip()
 
     def anchor_to(self, cx, bottom_y):
+        from PySide6.QtCore import QPoint
+        from PySide6.QtGui import QGuiApplication
         nx = int(cx - self.width() / 2)
         ny = int(bottom_y - self.height())
+        sc = QGuiApplication.screenAt(QPoint(int(cx), int(bottom_y))) or QGuiApplication.primaryScreen()
+        if sc is not None:
+            area = sc.availableGeometry()
+            nx = max(area.left() + 6, min(nx, area.right() - self.width() - 6))
+            ny = max(area.top() + 6, min(ny, area.bottom() - self.height() - 6))
         if nx != self.x() or ny != self.y():
             self.move(nx, ny)
 

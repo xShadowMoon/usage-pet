@@ -139,7 +139,9 @@ class Ambient:
 
     def poll(self, now=None):
         """返回这一轮发生的事件列表。没事就返回空列表。"""
-        now = now or time.time()
+        now = time.time() if now is None else now
+        if now < self._last_poll:
+            self._last_poll = now - 1.0
         if now - self._last_poll < 1.0:
             return []
         self._last_poll = now

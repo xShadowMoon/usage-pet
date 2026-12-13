@@ -36,6 +36,8 @@ PORT_TRIES = 6
 STATUS = {"state": "idle", "base": "idle", "approvals_on": True, "approval_timeout": 120}
 
 # 这些事件顺手查一下是哪个窗口发来的，用来"点桌宠跳到会话窗口"
+MAX_BODY = 4 << 20
+_SESSIONS_LOCK = threading.Lock()
 _CHAIN_EVENTS = {"SessionStart", "UserPromptSubmit"}
 _KNOWN_SESSIONS = set()
 
@@ -84,6 +86,13 @@ class Pending:
         with self.lock:
             self.items.pop(rid, None)
 
+    def cancel_all(self):
+        with self.lock:
+            items = list(self.items.values())
+            self.items.clear()
+        for item in items:
+            item["event"].set()
+
 
 PENDING = Pending()
 
@@ -96,7 +105,9 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
+        self.send_header("Connection", "close")
         self.end_headers()
+        self.close_connection = True
         try:
             self.wfile.write(body)
         except Exception:
@@ -105,14 +116,16 @@ class _Handler(BaseHTTPRequestHandler):
     def _reply_empty(self):
         self.send_response(200)
         self.send_header("Content-Length", "0")
+        self.send_header("Connection", "close")
         self.end_headers()
+        self.close_connection = True
 
     def _read_body(self):
         try:
             length = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             length = 0
-        if length <= 0:
+        if length <= 0 or length > MAX_BODY:
             return {}
         try:
             raw = self.rfile.read(length)
@@ -141,6 +154,7 @@ class _Handler(BaseHTTPRequestHandler):
             self._reply({"ok": True, "app": "claude-pet"})
             return
         if path == "/wake":
+            self._read_body()
             BRIDGE.wake.emit()
             self._reply({"ok": True, "action": "wake"})
             return
@@ -199,9 +213,21 @@ class _Handler(BaseHTTPRequestHandler):
                 return
             sid = data.get("session_id")
             if data.get("hook_event_name") and sid:
-                if data["hook_event_name"] in _CHAIN_EVENTS or sid not in _KNOWN_SESSIONS:
-                    data["_pids"] = self._chain()
-                    _KNOWN_SESSIONS.add(sid)
+                ev_name = data["hook_event_name"]
+                if ev_name == "SessionEnd":
+                    with _SESSIONS_LOCK:
+                        _KNOWN_SESSIONS.discard(sid)
+                else:
+                    need_chain = False
+                    with _SESSIONS_LOCK:
+                        if ev_name in _CHAIN_EVENTS or sid not in _KNOWN_SESSIONS:
+                            need_chain = True
+                            _KNOWN_SESSIONS.add(sid)
+                            if len(_KNOWN_SESSIONS) > 512:
+                                _KNOWN_SESSIONS.clear()
+                                _KNOWN_SESSIONS.add(sid)
+                    if need_chain:
+                        data["_pids"] = self._chain()
             if name == "hook":
                 BRIDGE.hook.emit(data)
             else:
@@ -231,7 +257,10 @@ class _Handler(BaseHTTPRequestHandler):
         PENDING.close(rid)
         result = item["result"]
         if not result:
-            BRIDGE.permission_gone.emit(rid, "gone" if gone else "timeout")
+            try:
+                BRIDGE.permission_gone.emit(rid, "gone" if gone else "timeout")
+            except RuntimeError:
+                pass
             if not gone:
                 self._reply_empty()
             return
@@ -274,6 +303,7 @@ class EventServer:
         return None
 
     def stop(self):
+        PENDING.cancel_all()
         if self.httpd is not None:
             try:
                 self.httpd.shutdown()

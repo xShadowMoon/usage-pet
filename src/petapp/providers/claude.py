@@ -4,6 +4,13 @@
 from . import Provider, register
 
 
+def _call_with_now(fn, now):
+    try:
+        return fn(now)
+    except TypeError:
+        return fn()
+
+
 class ClaudeProvider(Provider):
     kind = "claude"
     icon = "✳"
@@ -25,7 +32,7 @@ class ClaudeProvider(Provider):
             wins.append({"key": key, "label": w.get("label") or key, "used": float(w["used"]),
                          "resets_at": w.get("resets_at"), "unit": "%",
                          "detail": "已重置，等刷新" if w.get("after_reset") else ""})
-        if wins and hub.quota_fresh():
+        if wins and _call_with_now(hub.quota_fresh, now):
             for m in q.get("money") or []:
                 limit = float(m.get("limit") or 0)
                 if limit > 0:
@@ -35,7 +42,7 @@ class ClaudeProvider(Provider):
         fetched = q.get("fetched_at")
         if wins:
             return wins, fetched, "", ""
-        note = hub.hud_note()
+        note = _call_with_now(hub.hud_note, now)
         if note == "需要登录" or hub.error_kind in ("login", "none"):
             kind = "login"
         elif note == "登录过期" or hub.error_kind == "expired":
@@ -46,7 +53,7 @@ class ClaudeProvider(Provider):
             kind = "stale"
         else:
             kind = "wait"
-        return [], fetched, kind, hub.stale_note() or hub.quota_error
+        return [], fetched, kind, _call_with_now(hub.stale_note, now) or hub.quota_error
 
     def refresh(self, force=False):
         self.hub.refresh_quota(force=force)

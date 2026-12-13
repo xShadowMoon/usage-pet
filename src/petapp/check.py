@@ -132,7 +132,8 @@ def read_port():
 
 def check_hooks(port):
     section("3. Claude Code 的 hook")
-    path = os.path.join(os.path.expanduser("~"), ".claude", "settings.json")
+    claude_dir = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
+    path = os.path.join(claude_dir, "settings.json")
     if not report(os.path.exists(path), "settings.json", detail=path,
                   fix="先双击 install-hooks.bat"):
         return
@@ -169,7 +170,8 @@ def check_hooks(port):
 
 
 def http_get(url, timeout=3):
-    with urllib.request.urlopen(url, timeout=timeout) as resp:
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    with opener.open(url, timeout=timeout) as resp:
         return json.loads(resp.read().decode("utf-8", "ignore"))
 
 
@@ -245,6 +247,7 @@ def check_usage(port):
 
 
 def main():
+    problems.clear()
     print("=" * 56)
     print("  Claude 桌宠自检")
     print("=" * 56)
@@ -272,7 +275,8 @@ def main():
         print("让它跑条命令，看她会不会跟着换表情。")
         print("改过 hook 之后 Claude Code 一般会自己读到；万一没反应，重开一个会话就好。")
     print()
+    return 1 if problems else 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

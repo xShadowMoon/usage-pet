@@ -174,10 +174,10 @@ def download_and_stage_zip(zip_url, updates_dir=None, sha256_url="", progress_cb
                     progress_cb(min(99, int(done * 100 / total)))
 
     if sha256_url:
-        raw_sha = _download_bytes(sha256_url, timeout=15).decode("utf-8", "ignore").strip()
+        raw_sha = _download_bytes(sha256_url, timeout=15).decode("utf-8-sig", "ignore").strip()
         expected = raw_sha.split()[0].lower() if raw_sha else ""
         actual = h.hexdigest().lower()
-        if not expected or len(expected) != 64:
+        if not re.fullmatch(r"[0-9a-f]{64}", expected):
             try:
                 os.remove(zip_path)
             except OSError:
@@ -224,27 +224,34 @@ def download_and_stage_zip(zip_url, updates_dir=None, sha256_url="", progress_cb
 
 
 def _ps_quote(text):
-    """PowerShell 单引号字面量转义（完全无视 $、%、&、空格与中文路径）。"""
-    return "'" + str(text or "").replace("'", "''") + "'"
+    """PowerShell 单引号字面量转义（兼容弯引号，完全无视 $、%、&、空格与中文路径）。"""
+    s = str(text or "")
+    for ch in ("'", "\u2018", "\u2019", "\u201a", "\u201b"):
+        s = s.replace(ch, ch + ch)
+    return "'" + s + "'"
 
 
 def write_windows_update_script(stage_root, app_dir=APP_DIR, pid=None, updates_dir=None):
     """生成 Windows PowerShell 自更新脚本：
     1. 真正等待主进程退出（修复旧版 cmd 下 DETACHED_PROCESS 导致 timeout 立刻失效的问题）；
-    2. 校验 claude-pet.exe 与 python312.dll 已完全解锁后才开始覆盖，绝不半途写坏 _internal；
-    3. 覆盖前先备份旧版可执行文件与 _internal 到 rollback 目录，更新中途失败自动回滚；
+    2. 校验主程序、CLI 可执行文件与 python312.dll 已完全解锁后才开始覆盖，绝不半途写坏 _internal；
+    3. 覆盖前先备份旧版可执行文件与 _internal 到 rollback 目录，更新中途失败自动回滚并清理残余新 exe；
     4. 严格保留 data\\、assets\\skins\\ 与用户顶层 assets\\*.gif；
-    5. 更新完成后稳妥重启 claude-pet.exe 并记录完整 update.log。
+    5. 更新完成后稳妥重启新版程序、清理 staging/release.zip 并记录完整 update.log。
     """
     base = updates_dir or os.path.join(DATA_DIR, "updates")
     os.makedirs(base, exist_ok=True)
     script_path = os.path.join(base, "apply_update.ps1")
     log_path = os.path.join(base, "update.log")
     rollback_dir = os.path.join(base, "rollback")
+    stage_parent = os.path.join(base, "staging")
+    release_zip = os.path.join(base, "release.zip")
     pid_val = int(os.getpid() if pid is None else pid)
 
     content = f"""$ErrorActionPreference = 'Stop'
 $Src = {_ps_quote(stage_root)}
+$StageRoot = {_ps_quote(stage_parent)}
+$ReleaseZip = {_ps_quote(release_zip)}
 $Dst = {_ps_quote(app_dir)}
 $Rollback = {_ps_quote(rollback_dir)}
 $TargetPid = {pid_val}
@@ -311,7 +318,7 @@ try {{
 
     # 2. 确认可执行文件与 Python 运行库已彻底释放锁，否则绝不破坏旧目录
     $pyDll = Join-Path (Join-Path $Dst '_internal') 'python312.dll'
-    foreach ($exeName in @('usage-pet.exe', 'claude-pet.exe')) {{
+    foreach ($exeName in @('usage-pet.exe', 'usage-pet-cli.exe', 'claude-pet.exe', 'claude-pet-cli.exe')) {{
         $candExe = Join-Path $Dst $exeName
         if (-not (Wait-Unlocked $candExe 15)) {{
             throw "$exeName is still locked, aborting update safely"
@@ -325,7 +332,7 @@ try {{
     if (Test-Path -LiteralPath $Rollback) {{
         Remove-Item -LiteralPath $Rollback -Recurse -Force -ErrorAction SilentlyContinue
     }}
-    New-Item -ItemType Directory -Path $Rollback -Force | Out-Null
+    [System.IO.Directory]::CreateDirectory($Rollback) | Out-Null
     foreach ($binName in @('usage-pet.exe', 'usage-pet-cli.exe', 'claude-pet.exe', 'claude-pet-cli.exe')) {{
         $binDst = Join-Path $Dst $binName
         if (Test-Path -LiteralPath $binDst) {{
@@ -360,7 +367,7 @@ try {{
     $readmeSrc = Join-Path (Join-Path $Src 'assets') 'README.md'
     if (Test-Path -LiteralPath $readmeSrc) {{
         $assetsDst = Join-Path $Dst 'assets'
-        if (-not (Test-Path -LiteralPath $assetsDst)) {{ New-Item -ItemType Directory -Path $assetsDst -Force | Out-Null }}
+        [System.IO.Directory]::CreateDirectory($assetsDst) | Out-Null
         Copy-FileRetry $readmeSrc (Join-Path $assetsDst 'README.md')
     }}
 
@@ -389,8 +396,14 @@ try {{
     Write-Log "Launching updated $launchExe..."
     Start-Process -FilePath $launchExe -WorkingDirectory $Dst
 
-    # 5. 清理临时解压与回滚目录
+    # 5. 清理临时解压、安装包与回滚目录
     Remove-Item -LiteralPath $Src -Recurse -Force -ErrorAction SilentlyContinue
+    if (Test-Path -LiteralPath $StageRoot) {{
+        Remove-Item -LiteralPath $StageRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }}
+    if (Test-Path -LiteralPath $ReleaseZip) {{
+        Remove-Item -LiteralPath $ReleaseZip -Force -ErrorAction SilentlyContinue
+    }}
     Remove-Item -LiteralPath $Rollback -Recurse -Force -ErrorAction SilentlyContinue
     Write-Log "=== Update succeeded ==="
 }} catch {{
@@ -403,6 +416,14 @@ try {{
             }}
             Get-ChildItem -LiteralPath $Rollback -File | ForEach-Object {{
                 Copy-FileRetry $_.FullName (Join-Path $Dst $_.Name)
+            }}
+            # 清理 rollback 中原本不存在的新增 exe（避免 claude-pet -> usage-pet 回滚后优先拉起坏的新 exe）
+            foreach ($binName in @('usage-pet.exe', 'usage-pet-cli.exe', 'claude-pet.exe', 'claude-pet-cli.exe')) {{
+                $rbBin = Join-Path $Rollback $binName
+                $dstBin = Join-Path $Dst $binName
+                if ((-not (Test-Path -LiteralPath $rbBin)) -and (Test-Path -LiteralPath $dstBin)) {{
+                    Remove-Item -LiteralPath $dstBin -Force -ErrorAction SilentlyContinue
+                }}
             }}
             Write-Log "Rollback completed."
         }} catch {{
@@ -450,9 +471,11 @@ def run_git_update(app_dir=APP_DIR):
         return False, "当前目录不是 Git 仓库，请前往 GitHub Releases 下载便携版"
     if shutil.which("git") is None:
         return False, "系统未安装 git，请手动下载新版"
+    extra = {"creationflags": 0x08000000} if sys.platform.startswith("win") else {}
     st = subprocess.run(
         ["git", "status", "--porcelain"],
-        cwd=app_dir, capture_output=True, text=True, timeout=10,
+        cwd=app_dir, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10,
+        **extra,
     )
     if st.returncode != 0:
         return False, st.stderr.strip() or "检查 git 状态失败"
@@ -460,7 +483,8 @@ def run_git_update(app_dir=APP_DIR):
         return False, "当前源码目录有未提交的本地修改，为防覆盖已取消自动 pull"
     res = subprocess.run(
         ["git", "pull", "--ff-only"],
-        cwd=app_dir, capture_output=True, text=True, timeout=30,
+        cwd=app_dir, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
+        **extra,
     )
     if res.returncode != 0:
         return False, (res.stderr or res.stdout or "git pull 失败").strip()
@@ -471,7 +495,7 @@ class UpdateWorker(QObject):
     """后台检查与下载更新的异步桥，保证 Qt 主线程零卡顿。"""
     checked = Signal(dict)          # 成功查到版本信息
     progress = Signal(int, str)     # (百分比 0-100, 提示文字)
-    ready_portable = Signal(str)    # (apply_update.cmd 路径)
+    ready_portable = Signal(str)    # (apply_update.ps1 路径)
     ready_source = Signal(str)      # (git pull 成功信息)
     failed = Signal(str)            # 错误信息
 
@@ -507,7 +531,10 @@ class UpdateWorker(QObject):
 
         def job():
             try:
-                if getattr(sys, "frozen", False) and sys.platform.startswith("win"):
+                if getattr(sys, "frozen", False):
+                    if not sys.platform.startswith("win"):
+                        self.failed.emit("当前系统暂不支持应用内自动覆盖，请前往 GitHub Releases 下载最新安装包")
+                        return
                     self.progress.emit(1, "正在下载新版安装包…")
                     stage_root, _ = download_and_stage_zip(
                         info.get("zip_url") or "",

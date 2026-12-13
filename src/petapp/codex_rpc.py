@@ -21,11 +21,17 @@ def cli_path(provider):
     explicit = os.environ.get('CLAUDE_PET_' + provider.upper() + '_BIN')
     if explicit and Path(explicit).is_file():
         return explicit
-    found = shutil.which(provider + '.exe' if os.name == 'nt' else provider)
-    if found:
-        return found
+    names = (provider + '.exe', provider + '.cmd', provider) if os.name == 'nt' else (provider,)
+    for name in names:
+        found = shutil.which(name)
+        if found:
+            return found
     home = Path.home()
     candidates = [home / '.local' / 'bin' / (provider + ('.exe' if os.name == 'nt' else ''))]
+    if os.name == 'nt':
+        appdata = os.environ.get('APPDATA') or str(home / 'AppData' / 'Roaming')
+        candidates.append(Path(appdata) / 'npm' / f'{provider}.cmd')
+        candidates.append(Path(appdata) / 'npm' / f'{provider}.exe')
     if provider == 'codex' and os.name == 'nt':
         base = Path(os.environ.get('LOCALAPPDATA') or home / 'AppData' / 'Local') / 'OpenAI' / 'Codex' / 'bin'
         candidates += sorted(base.glob('*/codex.exe'), key=lambda p:p.stat().st_mtime, reverse=True)
@@ -106,13 +112,20 @@ class CodexTransport:
                 self._pending.pop(rid, None)
 
     def _connect(self, cwd, *, quota_only=False):
-        if self.process and self.process.poll() is None:
-            return
+        with self._lock:
+            if self._closed:
+                raise RuntimeError('Codex 连接已关闭。')
+            if self.process and self.process.poll() is None:
+                return
         command = [cli_path('codex')]
         if quota_only:
             command += ['-c', 'notify=[]']
-        self.process = subprocess.Popen(command + ['app-server'], **process_options(cwd))
-        proc = self.process
+        proc = subprocess.Popen(command + ['app-server'], **process_options(cwd))
+        with self._lock:
+            if self._closed:
+                stop_process(proc)
+                raise RuntimeError('Codex 连接已关闭。')
+            self.process = proc
         threading.Thread(target=lambda:self._stderr.extend(proc.stderr), daemon=True).start()
         threading.Thread(target=self._read, args=(proc,), daemon=True).start()
         self.rpc('initialize', {'clientInfo':{'name':'claude_pet_quota','title':'Claude Pet','version':__version__},

@@ -271,8 +271,28 @@ def gemini_hooks_status(home_dir=None):
     return {"installed": installed, "path": path, "cli_found": os.path.isdir(os.path.dirname(path)) or bool(shutil.which("gemini"))}
 
 
+def _write_json_checked(path, data):
+    import tempfile
+    parent = os.path.dirname(os.path.abspath(path)) or "."
+    os.makedirs(parent, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=".tmp_", suffix=".json", dir=parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(data, fh, ensure_ascii=False, indent=2)
+            fh.write("\n")
+        os.replace(tmp, path)
+        return True, ""
+    except OSError as err:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        return False, str(err)
+
+
 def install_gemini_hooks(port=47828, home_dir=None):
     """把 Gemini CLI 生命周期钩子安全合并到 ~/.gemini/settings.json，不覆盖用户原有配置。"""
+    import sys
     path = gemini_settings_path(home_dir)
     data = load_json(path, {})
     if not isinstance(data, dict):
@@ -282,23 +302,22 @@ def install_gemini_hooks(port=47828, home_dir=None):
         hooks = {}
         data["hooks"] = hooks
 
-    url = f"http://127.0.0.1:{int(port)}/agent/event"
+    url = f"http://127.0.0.1:{int(port or 47828)}/agent/event"
     mapping = (
         ("BeforeAgent", "thinking"),
         ("BeforeTool",  "working"),
         ("AfterAgent",  "done"),
         ("Notification", "waiting"),
     )
+    silence = ">nul 2>&1 || exit /b 0" if sys.platform.startswith("win") else ">/dev/null 2>&1 || true"
     for event_name, state in mapping:
         entries = hooks.get(event_name)
         if not isinstance(entries, list):
             entries = []
         # 清理旧的 claude-pet 项再写入最新端口
         entries = [e for e in entries if _GEMINI_MARKER not in json.dumps(e, ensure_ascii=False)]
-        import sys
-        silence = ">nul 2>&1" if sys.platform.startswith("win") else ">/dev/null 2>&1 || true"
         cmd = (
-            f'curl -sS -m 1 -X POST "{url}" '
+            f'curl -sS -m 1 --noproxy 127.0.0.1 -X POST "{url}" '
             f'-H "Content-Type: application/json" '
             f'-d "{{\\"agent\\":\\"gemini_cli\\",\\"state\\":\\"{state}\\",\\"source\\":\\"claude-pet\\"}}" {silence}'
         )
@@ -308,8 +327,8 @@ def install_gemini_hooks(port=47828, home_dir=None):
         })
         hooks[event_name] = entries
 
-    save_json(path, data)
-    return True, path
+    ok, err = _write_json_checked(path, data)
+    return (True, path) if ok else (False, err)
 
 
 def uninstall_gemini_hooks(home_dir=None):
@@ -328,7 +347,9 @@ def uninstall_gemini_hooks(home_dir=None):
                     hooks[k] = cleaned
                 else:
                     del hooks[k]
-        save_json(path, data)
+        ok, err = _write_json_checked(path, data)
+        if not ok:
+            return False, err
     return True, path
 
 
@@ -369,16 +390,16 @@ def scan_opencode_stats(home_dir=None, appdata_dir=None):
     """零配置只读扫描 OpenCode 本地 SQLite（opencode.db）及旧版 storage/message JSON。"""
     import sqlite3
     home = Path(os.path.expanduser("~") if home_dir is None else str(home_dir))
-    local_app = Path(os.environ.get("LOCALAPPDATA") or "") if appdata_dir is None else Path(str(appdata_dir))
-    roam_app = Path(os.environ.get("APPDATA") or "") if appdata_dir is None else Path(str(appdata_dir))
+    raw_local = os.environ.get("LOCALAPPDATA") or "" if appdata_dir is None else str(appdata_dir)
+    raw_roam = os.environ.get("APPDATA") or "" if appdata_dir is None else str(appdata_dir)
 
     db_candidates = [
         home / ".local" / "share" / "opencode" / "opencode.db",
     ]
-    if str(local_app):
-        db_candidates.append(local_app / "opencode" / "opencode.db")
-    if str(roam_app):
-        db_candidates.append(roam_app / "opencode" / "opencode.db")
+    if raw_local:
+        db_candidates.append(Path(raw_local) / "opencode" / "opencode.db")
+    if raw_roam:
+        db_candidates.append(Path(raw_roam) / "opencode" / "opencode.db")
 
     days = {}
     sess_meta = {}
@@ -388,14 +409,16 @@ def scan_opencode_stats(home_dir=None, appdata_dir=None):
 
     for dbp in db_candidates:
         try:
-            real = str(dbp.resolve())
+            real_path = dbp.resolve()
+            real = str(real_path)
         except Exception:
+            real_path = dbp
             real = str(dbp)
         if real in seen_db or not dbp.is_file():
             continue
         seen_db.add(real)
         try:
-            conn = sqlite3.connect(f"file:{real}?mode=ro", uri=True, timeout=1.5)
+            conn = sqlite3.connect(real_path.as_uri() + "?mode=ro", uri=True, timeout=1.5)
         except Exception:
             continue
         try:
@@ -454,8 +477,8 @@ def scan_opencode_stats(home_dir=None, appdata_dir=None):
     # 旧版 JSON 存储兜底：~/.local/share/opencode/storage/message/*/*.json
     if not found:
         msg_roots = [home / ".local" / "share" / "opencode" / "storage" / "message"]
-        if str(local_app):
-            msg_roots.append(local_app / "opencode" / "storage" / "message")
+        if raw_local:
+            msg_roots.append(Path(raw_local) / "opencode" / "storage" / "message")
         for mroot in msg_roots:
             if not mroot.is_dir():
                 continue
@@ -498,12 +521,12 @@ def scan_opencode_stats(home_dir=None, appdata_dir=None):
 def scan_cline_stats(home_dir=None, appdata_dir=None):
     """零配置扫描 Cline / Roo Code 任务历史（VS Code / Cursor / Windsurf 的 globalStorage）。"""
     home = Path(os.path.expanduser("~") if home_dir is None else str(home_dir))
-    roam = Path(os.environ.get("APPDATA") or "") if appdata_dir is None else Path(str(appdata_dir))
+    raw_roam = os.environ.get("APPDATA") or "" if appdata_dir is None else str(appdata_dir)
 
     storage_bases = []
     for editor in ("Code", "Cursor", "Windsurf"):
-        if str(roam):
-            storage_bases.append(roam / editor / "User" / "globalStorage")
+        if raw_roam:
+            storage_bases.append(Path(raw_roam) / editor / "User" / "globalStorage")
         storage_bases.append(home / ".config" / editor / "User" / "globalStorage")
         storage_bases.append(home / "Library" / "Application Support" / editor / "User" / "globalStorage")
 
@@ -545,7 +568,9 @@ def scan_cline_stats(home_dir=None, appdata_dir=None):
                 found = True
                 ts = _normalize_ts(it.get("ts"), hist.stat().st_mtime)
                 model = str(it.get("modelId") or it.get("apiModelId") or "cline")
-                title = str(it.get("task") or tid or "Cline 任务").strip().splitlines()[0][:40]
+                raw_task = str(it.get("task") or "").strip()
+                first_line = raw_task.splitlines()[0] if raw_task else ""
+                title = (first_line or tid or "Cline 任务")[:40]
                 proj = "Roo Code" if "roo-cline" in ext else "Cline"
                 _add_local_day_record(days, day_key(ts), total, cost=cost, inp=inp + cr + cw, out_t=out_t,
                                       cached=cr, model=model, project=proj)
@@ -603,8 +628,8 @@ def install_cursor_hooks(port=47828, home_dir=None):
         hooks = {}
         data["hooks"] = hooks
 
-    url = f"http://127.0.0.1:{int(port)}/agent/event"
-    silence = ">nul 2>&1" if sys.platform.startswith("win") else ">/dev/null 2>&1 || true"
+    url = f"http://127.0.0.1:{int(port or 47828)}/agent/event"
+    silence = ">nul 2>&1 || exit /b 0" if sys.platform.startswith("win") else ">/dev/null 2>&1 || true"
     mapping = (
         ("beforeSubmitPrompt", "thinking"),
         ("afterFileEdit",      "working"),
@@ -616,15 +641,15 @@ def install_cursor_hooks(port=47828, home_dir=None):
             entries = []
         entries = [e for e in entries if _GEMINI_MARKER not in json.dumps(e, ensure_ascii=False)]
         cmd = (
-            f'curl -sS -m 1 -X POST "{url}" '
+            f'curl -sS -m 1 --noproxy 127.0.0.1 -X POST "{url}" '
             f'-H "Content-Type: application/json" '
             f'-d "{{\\"agent\\":\\"cursor\\",\\"state\\":\\"{state}\\",\\"source\\":\\"claude-pet\\"}}" {silence}'
         )
         entries.append({"command": cmd})
         hooks[event_name] = entries
 
-    save_json(path, data)
-    return True, path
+    ok, err = _write_json_checked(path, data)
+    return (True, path) if ok else (False, err)
 
 
 def uninstall_cursor_hooks(home_dir=None):

@@ -1,18 +1,21 @@
 @echo off
 rem Purpose: Forward command-line arguments to the Usage Pet remote controller.
+setlocal enabledelayedexpansion
 chcp 65001 >nul
 for %%E in (usage-pet-cli.exe claude-pet-cli.exe) do (
     if exist "%~dp0%%E" (
-        cd /d "%~dp0"
         "%~dp0%%E" pet %*
-        exit /b %errorlevel%
+        set "RC=!errorlevel!"
+        endlocal & exit /b !RC!
     )
     if exist "%~dp0..\%%E" (
-        cd /d "%~dp0.."
         "%~dp0..\%%E" pet %*
-        exit /b %errorlevel%
+        set "RC=!errorlevel!"
+        endlocal & exit /b !RC!
     )
 )
-cd /d "%~dp0.."
-set "PYTHONPATH=%CD%\src;%PYTHONPATH%"
+for %%I in ("%~dp0..") do set "ROOT=%%~fI"
+set "PYTHONPATH=%ROOT%\src;%PYTHONPATH%"
 python -m petapp.pet_cli %*
+set "RC=!errorlevel!"
+endlocal & exit /b !RC!

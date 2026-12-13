@@ -142,6 +142,17 @@ class SyncStore:
             self.ids = data.get("ids") or {}
             self.titles = data.get("titles") or {}
 
+    def reload(self):
+        with self.lock:
+            self.devices = {}
+            self.ids = {}
+            self.titles = {}
+            data = load_json(self.path)
+            if isinstance(data, dict) and data.get("v") == STORE_VERSION:
+                self.devices = data.get("devices") or {}
+                self.ids = data.get("ids") or {}
+                self.titles = data.get("titles") or {}
+
     def save(self):
         with self.lock:
             edge = day_key(time.time() - KEEP_IDS_DAYS * 86400)
@@ -174,7 +185,12 @@ class SyncStore:
             dev["last_seen"] = now
             dev["agent_version"] = str(payload.get("version") or "")[:20]
             dev.setdefault("codex", {})
-            for rec in payload.get("records") or []:
+            raw_records = payload.get("records")
+            if raw_records is None:
+                raw_records = []
+            elif not isinstance(raw_records, list):
+                raise ValueError("records")
+            for rec in raw_records:
                 r = self._record(rec)
                 if r is None:
                     continue
@@ -203,14 +219,17 @@ class SyncStore:
                 self.ids[h] = [dev_id, r["day"]] + list(r["tok"]) + [cost]
                 self._add(dev["days"], r["day"], r, r["tok"], cost, 1, priced)
                 acc += 1
-            for sid, title in (payload.get("titles") or {}).items():
-                if isinstance(title, str) and title.strip():
-                    self.titles[str(sid)[:80]] = title.strip()[:80]
+            raw_titles = payload.get("titles")
+            if isinstance(raw_titles, dict):
+                for sid, title in raw_titles.items():
+                    if isinstance(title, str) and title.strip():
+                        self.titles[str(sid)[:80]] = title.strip()[:80]
         return {"accepted": acc, "duplicates": dup, "updated": upd}
 
     @staticmethod
     def _record(rec):
         """上报的一条：{h, p, ts, m, proj, sid, t:[in,out,cr,cw], w1h, speed}。格式不对返回 None。"""
+        import math
         if not isinstance(rec, dict):
             return None
         h = str(rec.get("h") or "")
@@ -218,15 +237,22 @@ class SyncStore:
             return None
         try:
             ts = float(rec.get("ts") or 0)
-            tok = [max(0, int(x)) for x in list(rec.get("t") or [])[:4]]
-        except (TypeError, ValueError):
-            return None
-        if len(tok) != 4 or ts <= 0:
+            if not math.isfinite(ts) or ts <= 0 or ts > 4102444800:
+                return None
+            raw_tok = rec.get("t")
+            if not isinstance(raw_tok, (list, tuple)):
+                return None
+            tok = [max(0, int(x)) for x in list(raw_tok)[:4]]
+            if len(tok) != 4:
+                return None
+            cw1h = max(0, int(rec.get("w1h") or 0))
+            dk = day_key(ts)
+        except (TypeError, ValueError, OverflowError, OSError):
             return None
         return {"h": h, "provider": "codex" if rec.get("p") == "codex" else "claude",
-                "day": day_key(ts), "model": str(rec.get("m") or "")[:80],
+                "day": dk, "model": str(rec.get("m") or "")[:80],
                 "project": str(rec.get("proj") or "")[:80], "sid": str(rec.get("sid") or "")[:80],
-                "tok": tok, "cw1h": max(0, int(rec.get("w1h") or 0)), "speed": rec.get("speed")}
+                "tok": tok, "cw1h": cw1h, "speed": rec.get("speed")}
 
     @staticmethod
     def _add(days, day, r, tok, cost, msgs, priced):
@@ -408,6 +434,8 @@ class SyncHub:
         self._last_save = 0.0
 
     def start(self):
+        if self.httpd is not None:
+            return True
         self.secret = load_secret(create=True)
         try:
             httpd = ThreadingHTTPServer((self.host, self.port), _Handler)

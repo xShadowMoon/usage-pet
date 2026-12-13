@@ -136,18 +136,43 @@ def _read_wincred(target):
         ]
 
     advapi = ctypes.WinDLL("advapi32", use_last_error=True)
+    advapi.CredReadW.argtypes = [
+        wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD,
+        ctypes.POINTER(ctypes.POINTER(CREDENTIALW)),
+    ]
+    advapi.CredReadW.restype = wintypes.BOOL
+    advapi.CredFree.argtypes = [ctypes.c_void_p]
+    advapi.CredFree.restype = None
+
     ptr = ctypes.POINTER(CREDENTIALW)()
     CRED_TYPE_GENERIC = 1
     if not advapi.CredReadW(target, CRED_TYPE_GENERIC, 0, ctypes.byref(ptr)):
         return None
     try:
         cred = ptr.contents
-        raw = bytes(cred.CredentialBlob[:cred.CredentialBlobSize])
+        raw = ctypes.string_at(cred.CredentialBlob, cred.CredentialBlobSize)
     finally:
         advapi.CredFree(ptr)
-    for enc in ("utf-8", "utf-16-le"):
+    return _decode_wincred_blob(raw)
+
+
+def _decode_wincred_blob(raw):
+    """兼容 Windows 凭据管理器里 UTF-16-LE 与 UTF-8 两种编码（优先识别 UTF-16 避免 NUL 字符混进 UTF-8）。"""
+    if not raw:
+        return None
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
         try:
-            return raw.decode(enc)
+            return raw.decode("utf-16").strip("\x00")
+        except UnicodeDecodeError:
+            pass
+    if b"\x00" in raw and len(raw) % 2 == 0:
+        try:
+            return raw.decode("utf-16-le").strip("\x00")
+        except UnicodeDecodeError:
+            pass
+    for enc in ("utf-8-sig", "utf-16-le"):
+        try:
+            return raw.decode(enc).strip("\x00")
         except UnicodeDecodeError:
             continue
     return None

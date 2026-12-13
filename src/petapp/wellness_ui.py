@@ -63,6 +63,11 @@ class MiniTimerPill(QWidget):
     def anchor_to(self, cx, bottom_y):
         nx = int(cx - self.width() / 2)
         ny = int(bottom_y - self.height())
+        sc = QGuiApplication.screenAt(QPoint(int(cx), int(bottom_y))) or QGuiApplication.primaryScreen()
+        if sc is not None:
+            area = sc.availableGeometry()
+            nx = max(area.left() + 6, min(nx, area.right() - self.width() - 6))
+            ny = max(area.top() + 6, min(ny, area.bottom() - self.height() - 6))
         if nx != self.x() or ny != self.y():
             self.move(nx, ny)
 
@@ -365,7 +370,7 @@ class WellnessHistoryChart(QWidget):
             rect = QRectF(bx, by, bar_w, bh)
             self._bar_rects.append((rect.adjusted(-2, -16, 2, 16), row, val))
             if val <= 0:
-                col = QColor(*pal["border"], 110)
+                col = QColor(*pal["border"][:3], 110)
             elif self._metric == "water" and val >= self._goal:
                 col = QColor(*GOOD, 225)
             else:
@@ -758,8 +763,14 @@ class WellnessPage(QWidget):
         if anim is None:
             return
         try:
-            pix = anim.frame("06_idle.gif")
+            path = anim.resolve_path("06_idle.gif") if hasattr(anim, "resolve_path") else ""
+            mtime = os.path.getmtime(path) if path and os.path.isfile(path) else 0.0
+            key = (path, mtime)
+            if getattr(self, "_avatar_key", None) == key and self.bond_avatar.pixmap() and not self.bond_avatar.pixmap().isNull():
+                return
+            pix = QPixmap(path) if path and os.path.isfile(path) else anim.frame()
             if not pix.isNull():
+                self._avatar_key = key
                 self.bond_avatar.setPixmap(pix.scaled(44, 44, Qt.KeepAspectRatio, Qt.FastTransformation))
         except Exception:
             pass
@@ -886,7 +897,7 @@ class WellnessPage(QWidget):
 
         # 4. 亲密度卡片
         bond = w.bond_status(now)
-        if self.bond_card.isVisible() != bond["enabled"]:
+        if (not self.bond_card.isHidden()) != bond["enabled"]:
             self._layout_bento()
         if bond["enabled"]:
             self._refresh_avatar()

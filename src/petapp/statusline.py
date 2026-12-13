@@ -16,6 +16,27 @@ import time
 import urllib.request
 
 
+def _parse_reset_ts(raw):
+    if raw is None or isinstance(raw, bool):
+        return 0.0
+    if isinstance(raw, (int, float)):
+        ts = float(raw)
+        return ts / 1000.0 if ts > 2e10 else ts
+    s = str(raw).strip()
+    if not s:
+        return 0.0
+    try:
+        ts = float(s)
+        return ts / 1000.0 if ts > 2e10 else ts
+    except ValueError:
+        pass
+    try:
+        import datetime
+        return datetime.datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return 0.0
+
+
 def main():
     port = 47828
     if len(sys.argv) > 1:
@@ -28,6 +49,8 @@ def main():
         data = json.loads(raw.decode("utf-8") or "{}")
     except Exception:
         data = {}
+    if not isinstance(data, dict):
+        data = {}
 
     try:
         req = urllib.request.Request(f"http://127.0.0.1:{port}/statusline", data=raw,
@@ -37,26 +60,44 @@ def main():
         pass
 
     parts = []
-    model = (data.get("model") or {}).get("display_name")
+    model_obj = data.get("model")
+    model = model_obj.get("display_name") if isinstance(model_obj, dict) else None
     if model:
         parts.append(str(model))
-    ctx = (data.get("context_window") or {}).get("used_percentage")
+    ctx_obj = data.get("context_window")
+    ctx = ctx_obj.get("used_percentage") if isinstance(ctx_obj, dict) else None
     if ctx is not None:
-        parts.append(f"上下文 {float(ctx):.0f}%")
-    limits = data.get("rate_limits") or {}
-    five = limits.get("five_hour") or {}
-    if five.get("used_percentage") is not None:
-        text = f"5h {float(five['used_percentage']):.0f}%"
-        left = float(five.get("resets_at") or 0) - time.time()
-        if left > 0:
-            text += f"（{int(left // 3600)}:{int(left % 3600 // 60):02d} 后重置）"
-        parts.append(text)
-    week = limits.get("seven_day") or {}
-    if week.get("used_percentage") is not None:
-        parts.append(f"本周 {float(week['used_percentage']):.0f}%")
-    cost = (data.get("cost") or {}).get("total_cost_usd")
+        try:
+            parts.append(f"上下文 {float(ctx):.0f}%")
+        except (TypeError, ValueError):
+            pass
+    limits = data.get("rate_limits")
+    if not isinstance(limits, dict):
+        limits = {}
+    five = limits.get("five_hour")
+    if isinstance(five, dict) and five.get("used_percentage") is not None:
+        try:
+            text = f"5h {float(five['used_percentage']):.0f}%"
+            reset_ts = _parse_reset_ts(five.get("resets_at"))
+            left = reset_ts - time.time() if reset_ts else 0.0
+            if left > 0:
+                text += f"（{int(left // 3600)}:{int(left % 3600 // 60):02d} 后重置）"
+            parts.append(text)
+        except (TypeError, ValueError):
+            pass
+    week = limits.get("seven_day")
+    if isinstance(week, dict) and week.get("used_percentage") is not None:
+        try:
+            parts.append(f"本周 {float(week['used_percentage']):.0f}%")
+        except (TypeError, ValueError):
+            pass
+    cost_obj = data.get("cost")
+    cost = cost_obj.get("total_cost_usd") if isinstance(cost_obj, dict) else None
     if cost:
-        parts.append(f"本会话 ≈${float(cost):.2f}")
+        try:
+            parts.append(f"本会话 ≈${float(cost):.2f}")
+        except (TypeError, ValueError):
+            pass
     sys.stdout.buffer.write(" · ".join(parts).encode("utf-8"))
 
 

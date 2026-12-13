@@ -107,6 +107,17 @@ QScrollBar:vertical { width: 6px; background: transparent; margin: 4px 0; }
 QScrollBar::handle:vertical { background: rgb(240, 200, 216); border-radius: 3px; min-height: 24px; }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
 QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }
+QDialog, QMessageBox, QInputDialog { background: rgb(255, 250, 252); color: rgb(72, 56, 66); }
+QDialog QPushButton, QMessageBox QPushButton, QInputDialog QPushButton { border: 1px solid rgb(242, 213, 227); border-radius: 8px; padding: 4px 12px; background: rgb(255, 249, 252); color: rgb(72, 56, 66); font-size: 12px; }
+QDialog QPushButton:hover, QMessageBox QPushButton:hover, QInputDialog QPushButton:hover { background: rgb(252, 228, 238); border-color: rgb(236, 170, 196); color: rgb(214, 92, 140); }
+QDialog QPushButton:disabled, QMessageBox QPushButton:disabled, QInputDialog QPushButton:disabled { color: rgb(190, 175, 184); border-color: rgb(245, 228, 235); }
+QProgressBar { background: rgb(246, 228, 236); border: none; border-radius: 5px; text-align: center; color: rgb(72, 56, 66); font-size: 11px; }
+QProgressBar::chunk { background: rgb(232, 118, 162); border-radius: 5px; }
+QMenu { background: rgb(255, 250, 253); color: rgb(72, 56, 66); border: 1px solid rgb(238, 184, 208); border-radius: 10px; padding: 4px; }
+QMenu::item { padding: 5px 14px; border-radius: 6px; }
+QMenu::item:selected { background: rgb(252, 228, 238); color: rgb(214, 92, 140); }
+QMenu::item:disabled { color: rgb(186, 168, 178); }
+QMenu::separator { height: 1px; background: rgb(244, 220, 231); margin: 4px 8px; }
 QToolTip { color: rgb(72, 56, 66); background: rgb(255, 253, 254); border: 1px solid rgb(236, 170, 196); padding: 4px; }
 """
 
@@ -160,6 +171,9 @@ QPushButton#primary:hover { background-color: rgb(238, 120, 170); border-color: 
 QPushButton#primary:disabled { background-color: rgb(78, 52, 66); border-color: rgb(78, 52, 66); color: rgb(150, 128, 140); }
 QLineEdit, QPlainTextEdit, QComboBox, QSpinBox, QDoubleSpinBox { background: rgb(24, 19, 29); color: rgb(245, 236, 242); border: 1px solid rgb(112, 74, 98); border-radius: 8px; padding: 3px 6px; }
 QLineEdit:focus, QPlainTextEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus { border-color: rgb(246, 138, 184); }
+QComboBox::drop-down { border-left: 1px solid rgb(112, 74, 98); background: rgb(44, 34, 52); width: 20px; border-top-right-radius: 7px; border-bottom-right-radius: 7px; }
+QSpinBox::up-button, QDoubleSpinBox::up-button, QSpinBox::down-button, QDoubleSpinBox::down-button { background: rgb(44, 34, 52); border-left: 1px solid rgb(96, 64, 84); width: 16px; }
+QSpinBox::up-button:hover, QDoubleSpinBox::up-button:hover, QSpinBox::down-button:hover, QDoubleSpinBox::down-button:hover { background: rgb(72, 40, 60); }
 QComboBox QAbstractItemView { background: rgb(34, 27, 40); color: rgb(245, 236, 242); selection-background-color: rgb(74, 42, 62); }
 QCheckBox { color: rgb(236, 224, 232); }
 QPushButton#soft { border: 1px solid rgb(124, 80, 108); border-radius: 10px; padding: 4px 12px; background: rgb(50, 36, 56); color: rgb(248, 146, 190); }
@@ -178,6 +192,17 @@ QScrollBar:vertical { width: 6px; background: transparent; margin: 4px 0; }
 QScrollBar::handle:vertical { background: rgb(146, 92, 122); border-radius: 3px; min-height: 24px; }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
 QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }
+QDialog, QMessageBox, QInputDialog { background: rgb(28, 23, 34); color: rgb(245, 236, 242); }
+QDialog QPushButton, QMessageBox QPushButton, QInputDialog QPushButton { border: 1px solid rgb(112, 74, 98); border-radius: 8px; padding: 4px 12px; background: rgb(44, 34, 52); color: rgb(245, 236, 242); font-size: 12px; }
+QDialog QPushButton:hover, QMessageBox QPushButton:hover, QInputDialog QPushButton:hover { background: rgb(72, 40, 60); border-color: rgb(220, 122, 168); color: rgb(252, 156, 198); }
+QDialog QPushButton:disabled, QMessageBox QPushButton:disabled, QInputDialog QPushButton:disabled { color: rgb(118, 98, 112); border-color: rgb(66, 48, 60); background: rgb(32, 26, 38); }
+QProgressBar { background: rgb(46, 36, 54); border: none; border-radius: 5px; text-align: center; color: rgb(245, 236, 242); font-size: 11px; }
+QProgressBar::chunk { background: rgb(224, 102, 154); border-radius: 5px; }
+QMenu { background: rgb(32, 25, 38); color: rgb(245, 236, 242); border: 1px solid rgb(146, 86, 120); border-radius: 10px; padding: 4px; }
+QMenu::item { padding: 5px 14px; border-radius: 6px; }
+QMenu::item:selected { background: rgb(74, 42, 62); color: rgb(252, 156, 198); }
+QMenu::item:disabled { color: rgb(124, 104, 118); }
+QMenu::separator { height: 1px; background: rgb(74, 50, 68); margin: 4px 8px; }
 QToolTip { color: rgb(245, 236, 242); background: rgb(34, 27, 40); border: 1px solid rgb(186, 108, 146); padding: 4px; }
 """
 
@@ -232,6 +257,9 @@ QPushButton#primary:hover { background-color: rgba(68, 158, 255, 228); border-co
 QPushButton#primary:disabled { background-color: rgba(255, 255, 255, 20); border-color: rgba(255, 255, 255, 24); color: rgb(146, 158, 178); }
 QLineEdit, QPlainTextEdit, QComboBox, QSpinBox, QDoubleSpinBox { background: rgba(10, 14, 24, 108); color: rgb(246, 250, 255); border: 1px solid rgba(255, 255, 255, 42); border-radius: 9px; padding: 3px 6px; }
 QLineEdit:focus, QPlainTextEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus { border-color: rgba(124, 202, 255, 200); }
+QComboBox::drop-down { border-left: 1px solid rgba(255, 255, 255, 38); background: rgba(255, 255, 255, 22); width: 20px; border-top-right-radius: 8px; border-bottom-right-radius: 8px; }
+QSpinBox::up-button, QDoubleSpinBox::up-button, QSpinBox::down-button, QDoubleSpinBox::down-button { background: rgba(255, 255, 255, 22); border-left: 1px solid rgba(255, 255, 255, 32); width: 16px; }
+QSpinBox::up-button:hover, QDoubleSpinBox::up-button:hover, QSpinBox::down-button:hover, QDoubleSpinBox::down-button:hover { background: rgba(108, 190, 255, 58); }
 QComboBox QAbstractItemView { background: rgba(18, 24, 38, 220); color: rgb(246, 250, 255); selection-background-color: rgba(108, 190, 255, 72); border: 1px solid rgba(255, 255, 255, 56); }
 QCheckBox { color: rgb(236, 242, 252); }
 QPushButton#soft { border: 1px solid rgba(255, 255, 255, 40); border-radius: 10px; padding: 4px 12px; background: rgba(255, 255, 255, 22); color: rgb(144, 216, 255); }
@@ -250,10 +278,18 @@ QScrollBar:vertical { width: 6px; background: transparent; margin: 4px 0; }
 QScrollBar::handle:vertical { background: rgba(255, 255, 255, 68); border-radius: 3px; min-height: 24px; }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
 QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }
+QDialog, QMessageBox, QInputDialog { background: rgb(22, 28, 44); color: rgb(246, 249, 255); }
+QDialog QPushButton, QMessageBox QPushButton, QInputDialog QPushButton { border: 1px solid rgba(255, 255, 255, 46); border-radius: 9px; padding: 4px 12px; background: rgb(38, 48, 70); color: rgb(246, 249, 255); font-size: 12px; }
+QDialog QPushButton:hover, QMessageBox QPushButton:hover, QInputDialog QPushButton:hover { background: rgb(54, 70, 102); border-color: rgba(134, 212, 255, 165); color: white; }
+QDialog QPushButton:disabled, QMessageBox QPushButton:disabled, QInputDialog QPushButton:disabled { color: rgb(126, 140, 162); border-color: rgba(255, 255, 255, 18); background: rgb(28, 34, 52); }
+QProgressBar { background: rgba(255, 255, 255, 24); border: none; border-radius: 5px; text-align: center; color: rgb(246, 249, 255); font-size: 11px; }
+QProgressBar::chunk { background: rgb(68, 158, 255); border-radius: 5px; }
 QToolTip { color: rgb(246, 250, 255); background: rgba(16, 22, 36, 192); border: 1px solid rgba(255, 255, 255, 62); border-radius: 8px; padding: 5px 7px; }
-QMenu { background: rgba(16, 22, 36, 196); color: rgb(246, 250, 255); border: 1px solid rgba(255, 255, 255, 62); border-radius: 12px; padding: 4px; }
+QMenu { background: rgba(16, 22, 36, 216); color: rgb(246, 250, 255); border: 1px solid rgba(255, 255, 255, 62); border-radius: 12px; padding: 4px; }
 QMenu::item { padding: 5px 14px; border-radius: 7px; }
 QMenu::item:selected { background: rgba(108, 190, 255, 62); }
+QMenu::item:disabled { color: rgb(128, 142, 166); }
+QMenu::separator { height: 1px; background: rgba(255, 255, 255, 36); margin: 4px 8px; }
 """
 
 QSS_GLASS_LIGHT = """
@@ -324,10 +360,18 @@ QScrollBar:vertical { width: 6px; background: transparent; margin: 4px 0; }
 QScrollBar::handle:vertical { background: rgba(92, 114, 152, 98); border-radius: 3px; min-height: 24px; }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
 QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }
+QDialog, QMessageBox, QInputDialog { background: rgb(246, 249, 255); color: rgb(20, 28, 42); }
+QDialog QPushButton, QMessageBox QPushButton, QInputDialog QPushButton { border: 1px solid rgba(130, 152, 188, 115); border-radius: 9px; padding: 4px 12px; background: rgb(255, 255, 255); color: rgb(20, 28, 42); font-size: 12px; }
+QDialog QPushButton:hover, QMessageBox QPushButton:hover, QInputDialog QPushButton:hover { background: rgba(10, 122, 255, 22); border-color: rgba(10, 122, 255, 140); color: rgb(10, 114, 242); }
+QDialog QPushButton:disabled, QMessageBox QPushButton:disabled, QInputDialog QPushButton:disabled { color: rgb(138, 150, 168); border-color: rgba(130, 152, 188, 60); background: rgb(244, 247, 252); }
+QProgressBar { background: rgba(120, 142, 178, 52); border: none; border-radius: 5px; text-align: center; color: rgb(20, 28, 42); font-size: 11px; }
+QProgressBar::chunk { background: rgb(10, 122, 255); border-radius: 5px; }
 QToolTip { color: rgb(20, 28, 42); background: rgba(248, 251, 255, 198); border: 1px solid rgba(255, 255, 255, 210); border-radius: 8px; padding: 5px 7px; }
-QMenu { background: rgba(246, 249, 255, 204); color: rgb(20, 28, 42); border: 1px solid rgba(255, 255, 255, 215); border-radius: 12px; padding: 4px; }
+QMenu { background: rgba(246, 249, 255, 220); color: rgb(20, 28, 42); border: 1px solid rgba(255, 255, 255, 215); border-radius: 12px; padding: 4px; }
 QMenu::item { padding: 5px 14px; border-radius: 7px; }
 QMenu::item:selected { background: rgba(10, 122, 255, 34); color: rgb(10, 114, 242); }
+QMenu::item:disabled { color: rgb(138, 150, 168); }
+QMenu::separator { height: 1px; background: rgba(130, 152, 188, 62); margin: 4px 8px; }
 """
 
 
@@ -475,6 +519,7 @@ def _accent_override_qss(theme):
         f"QSlider::groove:horizontal {{ height: 5px; border-radius: 2px; background: {groove_bg}; }}",
         f"QSlider::sub-page:horizontal {{ height: 5px; border-radius: 2px; background: rgb({sr}, {sg}, {sb}); }}",
         f"QSlider::handle:horizontal {{ width: 14px; height: 14px; margin: -5px 0; border-radius: 7px; background: {handle_bg}; border: 2px solid rgb({sr}, {sg}, {sb}); }}",
+        f"QProgressBar::chunk {{ background: rgb({sr}, {sg}, {sb}); border-radius: 5px; }}",
         f"QLineEdit:focus, QComboBox:focus, QPlainTextEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus {{ border-color: rgb({sr}, {sg}, {sb}); }}",
         f"QComboBox QAbstractItemView::item:selected {{ background: rgb({sr}, {sg}, {sb}); color: rgb({ir}, {ig}, {ib}); }}",
 
@@ -643,7 +688,10 @@ def clear_layout(lay):
             w.hide()
             w.deleteLater()
         elif item.layout() is not None:
-            clear_layout(item.layout())
+            sub = item.layout()
+            clear_layout(sub)
+            sub.setParent(None)
+            sub.deleteLater()
 
 
 def load_rgb(pct):
@@ -4980,7 +5028,7 @@ class SettingsPage(QWidget):
         self.chk_qalert.setToolTip("额度低额或回满时发出气泡提醒")
         self.chk_ambient = self._toggle_chk("本地感知", "ambient_on", "ambient")
         self.chk_ambient.setToolTip("感知电脑 CPU 忙碌或离开自动打盹")
-        self.chk_sit = self._toggle_chk("久坐提醒", "sit_reminder_on", "sit_reminder")
+        self.chk_sit = self._chk("久坐提醒", lambda on: self._call("update_wellness_pref", sit_enabled=on))
         self.chk_sound = self._toggle_chk("提示音", "sound_on", "sound")
         self.chk_sound.setToolTip("任务完成或等待确认时播放轻提示音")
         self.chk_toast = self._chk("系统托盘通知", lambda on: self._call("set_toast_notify", on))
@@ -5185,10 +5233,11 @@ class SettingsPage(QWidget):
         self.self_check_btn.setToolTip("检查素材、Claude Code 连接与本地端口状态")
         self.copy_diag_btn = self._btn("📋 复制诊断", lambda: self._call("copy_diagnostic_report"))
         self.copy_diag_btn.setToolTip("一键复制已脱敏的系统与平台状态诊断信息，方便反馈排障")
+        self.sync_nav_btn = self._btn("⇄ 多设备同步", lambda: self._call("open_devices_page"))
         tool_btns = (
             self.self_check_btn,
             self.copy_diag_btn,
-            self._btn("⇄ 多设备同步", lambda: self._call("open_devices_page")),
+            self.sync_nav_btn,
             self._btn("👋 新手引导", lambda: self._call("show_welcome_dialog")),
             self._btn("📂 数据目录", lambda: self._call("open_data_dir")),
             self._btn("↻ 重启桌宠", lambda: self._call("restart_app")),
@@ -5296,11 +5345,11 @@ class SettingsPage(QWidget):
         fn = getattr(self.pet, "test_webhook", None)
         if callable(fn):
             def _done(ok, detail):
-                set_role(self.webhook_status_lab, "good" if ok else "bad")
+                set_role(self.webhook_status_lab, "good" if ok else "warn")
                 self.webhook_status_lab.setText(("✓ " if ok else "✕ ") + str(detail))
             fn(url, on_done=_done)
         else:
-            set_role(self.webhook_status_lab, "bad")
+            set_role(self.webhook_status_lab, "warn")
             self.webhook_status_lab.setText("当前环境暂不支持测试推送")
 
     def _btn(self, text, slot):
@@ -5780,6 +5829,8 @@ class SettingsPage(QWidget):
                     self._pill_btns[k].setVisible(ai_on)
                 if k in self._side_btns:
                     self._side_btns[k].setVisible(ai_on)
+            if hasattr(self, "sync_nav_btn"):
+                self.sync_nav_btn.setVisible(ai_on)
         if not ai_on and self._current_section in ("strip", "ai"):
             self.select_section("wellness")
 
@@ -5815,7 +5866,8 @@ class SettingsPage(QWidget):
         self._sync_chk(self.chk_click_through, getattr(pet, "click_through_on", False))
         self._sync_chk(self.chk_qalert, getattr(pet, "quota_alerts_on", True))
         self._sync_chk(self.chk_ambient, getattr(pet, "ambient_on", True))
-        self._sync_chk(self.chk_sit, getattr(pet, "sit_reminder_on", True))
+        sit_on = bool(w.prefs["sit_enabled"]) if w is not None else bool(getattr(pet, "sit_reminder_on", True))
+        self._sync_chk(self.chk_sit, sit_on)
         self._sync_chk(self.chk_sound, getattr(pet, "sound_on", False))
         self._sync_chk(self.chk_toast, getattr(pet, "toast_on", False))
         self._sync_chk(self.chk_webhook, getattr(pet, "webhook_on", False))
@@ -6219,9 +6271,11 @@ class UsagePanel(QWidget):
                     if sx is not None and sy is not None:
                         try:
                             px, py = int(sx), int(sy)
-                            if QGuiApplication.screenAt(QPoint(px + 40, py + 40)) is not None:
-                                px = max(area.left(), min(px, area.right() - w))
-                                py = max(area.top(), min(py, area.bottom() - h))
+                            scr = QGuiApplication.screenAt(QPoint(px + 40, py + 40))
+                            if scr is not None:
+                                sa = scr.availableGeometry()
+                                px = max(sa.left(), min(px, sa.right() - w))
+                                py = max(sa.top(), min(py, sa.bottom() - h))
                                 self.move(px, py)
                                 placed = True
                         except (TypeError, ValueError):
@@ -6242,9 +6296,11 @@ class UsagePanel(QWidget):
                     if sx is not None and sy is not None:
                         try:
                             px, py = int(sx), int(sy)
-                            if QGuiApplication.screenAt(QPoint(px + 40, py + 40)) is not None:
-                                self.move(max(area.left(), min(px, area.right() - pw)),
-                                          max(area.top(), min(py, area.bottom() - ph)))
+                            scr = QGuiApplication.screenAt(QPoint(px + 40, py + 40))
+                            if scr is not None:
+                                sa = scr.availableGeometry()
+                                self.move(max(sa.left(), min(px, sa.right() - pw)),
+                                          max(sa.top(), min(py, sa.bottom() - ph)))
                         except (TypeError, ValueError):
                             pass
         finally:
@@ -6471,6 +6527,28 @@ class UsagePanel(QWidget):
         if self.section == "settings":
             self.settings_page.refresh()
             self.status.setText("设置已同步")
+            return
+        if self.section == "wellness":
+            if hasattr(self, "wellness_page"):
+                self.wellness_page.refresh()
+            self.status.setText("日常数据已刷新")
+            return
+        if self.section == "system":
+            if hasattr(self, "info") and hasattr(self.info, "sample"):
+                try:
+                    self.info.sample()
+                except Exception:
+                    pass
+            self.refresh()
+            self.status.setText("硬件状态已刷新")
+            return
+        if self.section == "devices":
+            self.refresh()
+            self.status.setText("同步状态已刷新")
+            return
+        if not bool(getattr(self.pet, "ai_mode_on", True)):
+            self.refresh()
+            self.status.setText("已刷新")
             return
         if self.section == "dashboard":
             self.dashboard_page._sig = None
@@ -6705,8 +6783,13 @@ class UsagePanel(QWidget):
         if saved_x is not None and saved_y is not None:
             try:
                 sx, sy = int(saved_x), int(saved_y)
-                if QGuiApplication.screenAt(QPoint(sx + 40, sy + 40)) is not None:
-                    self.move(sx, sy)
+                scr = QGuiApplication.screenAt(QPoint(sx + 40, sy + 40))
+                if scr is not None:
+                    sa = scr.availableGeometry()
+                    w, h = self.width(), self.height()
+                    sx = max(sa.left(), min(sx, sa.right() - w))
+                    sy = max(sa.top(), min(sy, sa.bottom() - h))
+                    self.move(int(sx), int(sy))
                     placed = True
             except (TypeError, ValueError):
                 pass

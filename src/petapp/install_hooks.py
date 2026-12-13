@@ -158,7 +158,7 @@ def write_wake_script():
         f"{extra_env}"
         f'sh.Run {run_cmd}, 0, False\r\n'
     )
-    with open(path, "w", encoding="utf-8") as fh:
+    with open(path, "w", encoding="utf-16") as fh:
         fh.write(content)
     return path
 
@@ -186,10 +186,21 @@ def load_settings(path):
 def strip_ours(hooks):
     """把之前装过的桌宠 hook 清掉，别重复堆积。你自己的 hook 一条都不动。"""
     cleaned = {}
-    for event, groups in (hooks or {}).items():
+    if not isinstance(hooks, dict):
+        return cleaned
+    for event, groups in hooks.items():
+        if not isinstance(groups, list):
+            continue
         kept = []
         for group in groups:
-            inner = [h for h in group.get("hooks", []) if not is_our_entry(h)]
+            if not isinstance(group, dict):
+                kept.append(group)
+                continue
+            raw_inner = group.get("hooks")
+            if not isinstance(raw_inner, list):
+                kept.append(group)
+                continue
+            inner = [h for h in raw_inner if not is_our_entry(h)]
             if inner:
                 new_group = dict(group)
                 new_group["hooks"] = inner
@@ -252,19 +263,27 @@ def hooks_status(project=False, path=None):
         data = _load_settings_safe(target)
     except ValueError as err:
         return {"installed": False, "count": 0, "path": target, "path_matches": False, "error": str(err)}
-    hooks = data.get("hooks") or {}
+    if not isinstance(data, dict):
+        data = {}
+    hooks = data.get("hooks")
+    if not isinstance(hooks, dict):
+        hooks = {}
     count = 0
     for groups in hooks.values():
-        for group in groups or []:
-            for h in group.get("hooks", []):
+        if not isinstance(groups, list):
+            continue
+        for group in groups:
+            if not isinstance(group, dict):
+                continue
+            for h in group.get("hooks") or []:
                 if is_our_entry(h):
                     count += 1
     text = json.dumps(hooks, ensure_ascii=False)
     matches = bool(count) and (notify in text or notify.replace("\\", "\\\\") in text)
     sl = data.get("statusLine")
-    if matches and is_our_entry(sl):
+    if matches and isinstance(sl, dict) and is_our_entry(sl):
         cli_now = bundled_exe("usage-pet-cli.exe")
-        sl_cmd = str((sl or {}).get("command") or "")
+        sl_cmd = str(sl.get("command") or "")
         if cli_now and "claude-pet-cli.exe" in sl_cmd.lower():
             matches = False
     res = {
