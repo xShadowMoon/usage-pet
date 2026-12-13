@@ -1430,7 +1430,7 @@ class UsageHub(QObject):
         except QuotaError as err:
             with self._qlock:
                 old = self.quota or {}
-                if old.get("source") == "statusline" and (old.get("fetched_at") or 0) > now:
+                if old.get("source") == "statusline" and (old.get("fetched_at") or 0) >= now:
                     return self._next_due(old, QUOTA_INTERVAL_S, now), QUOTA_INTERVAL_S
                 self.quota_error = err.text
                 self.error_kind = err.kind if err.kind in ERROR_KINDS else "expired"
@@ -1442,7 +1442,7 @@ class UsageHub(QObject):
         except Exception as err:
             with self._qlock:
                 old = self.quota or {}
-                if old.get("source") == "statusline" and (old.get("fetched_at") or 0) > now:
+                if old.get("source") == "statusline" and (old.get("fetched_at") or 0) >= now:
                     return self._next_due(old, QUOTA_INTERVAL_S, now), QUOTA_INTERVAL_S
                 self.quota_error = f"额度数据出错了：{err.__class__.__name__}"
                 self.error_kind = "server"
@@ -1451,7 +1451,7 @@ class UsageHub(QObject):
             self.quota_error = ""
             self.error_kind = ""
             old = self.quota or {}
-            statusline_fresher = old.get("source") == "statusline" and (old.get("fetched_at") or 0) > now
+            statusline_fresher = old.get("source") == "statusline" and (old.get("fetched_at") or 0) >= now
             if statusline_fresher:
                 # 本次接口请求还在途期间，statusLine 已推来更新的官方实时额度，保留更新的窗口读数不倒退也不插旧历史点
                 snap["windows"] = old.get("windows") or snap["windows"]

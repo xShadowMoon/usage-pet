@@ -211,15 +211,16 @@ class TestV114AuditFixes(unittest.TestCase):
 
     # 9. codex_rpc Windows codex.cmd discovery
     def test_codex_rpc_cli_path_windows_cmd(self):
-        from pathlib import PosixPath
+        from pathlib import Path
+        real_path_cls = type(Path("."))
         with tempfile.TemporaryDirectory() as td:
             npm_cmd = os.path.join(td, "npm", "codex.cmd")
             os.makedirs(os.path.dirname(npm_cmd), exist_ok=True)
             with open(npm_cmd, "w", encoding="utf-8"):
                 pass
             with mock.patch.object(codex_rpc.os, "name", "nt"), \
-                 mock.patch.object(codex_rpc, "Path", PosixPath), \
-                 mock.patch.object(PosixPath, "home", return_value=PosixPath(td)), \
+                 mock.patch.object(codex_rpc, "Path", real_path_cls), \
+                 mock.patch.object(real_path_cls, "home", return_value=real_path_cls(td)), \
                  mock.patch.object(codex_rpc.shutil, "which", return_value=None), \
                  mock.patch.dict(os.environ, {"APPDATA": td, "LOCALAPPDATA": td}, clear=False):
                 found = codex_rpc.cli_path("codex")
