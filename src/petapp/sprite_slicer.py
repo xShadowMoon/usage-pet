@@ -176,8 +176,8 @@ def _is_bg_pixel(r, g, b, a, bg_r, bg_g, bg_b, green_screen, tol_sq):
     return False
 
 
-def remove_chroma_bg(img, tol=78, defringe=True):
-    """从图像四边做洪泛填充抠除纯色背景（支持绿幕/品红/任意纯色底），并清理 1px 色溢。"""
+def remove_chroma_bg(img, tol=78, defringe=True, fill_holes=True, min_hole_px=4):
+    """从图像四边做洪泛填充抠除纯色背景（支持绿幕/品红/任意纯色底），再抠掉被角色围住的封闭底色，并清理 1px 色溢。"""
     out = img.copy()
     w, h = out.width, out.height
     if w == 0 or h == 0:
@@ -282,6 +282,40 @@ def remove_chroma_bg(img, tol=78, defringe=True):
                     dr = r - bg_r; dg = g - bg_g; db = b - bg_b
                     if dr * dr + dg * dg + db * db <= tol_sq or (green_screen and g >= 110 and g - (r if r > b else b) >= 45):
                         visited[nidx] = 1; append(nidx)
+
+    # 第二步：抠掉被角色围住、碰不到图片边缘的底色（马尾和脑袋、手臂和身体之间的缝）。
+    # 只认和底色非常接近的像素（不用"偏绿就算"的宽松条件），角色本身的绿衣服、绿眼睛不会被误删；
+    # 太小的连片（< min_hole_px）可能是角色身上本来就有的小亮点，保留。
+    if fill_holes:
+        for start in range(n_px):
+            if visited[start]:
+                continue
+            i = start * 4
+            if data[i + 3] < 16:
+                continue
+            dr = data[i] - bg_r; dg = data[i + 1] - bg_g; db = data[i + 2] - bg_b
+            if dr * dr + dg * dg + db * db > tol_sq:
+                continue
+            comp = [start]
+            visited[start] = 1
+            k = 0
+            while k < len(comp):
+                idx = comp[k]; k += 1
+                x = idx % w
+                for nidx, ok in ((idx - 1, x > 0), (idx + 1, x < w_minus_1), (idx - w, idx >= w), (idx + w, idx < limit_down)):
+                    if not ok or visited[nidx]:
+                        continue
+                    ni = nidx * 4
+                    if data[ni + 3] < 16:
+                        continue
+                    dr = data[ni] - bg_r; dg = data[ni + 1] - bg_g; db = data[ni + 2] - bg_b
+                    if dr * dr + dg * dg + db * db <= tol_sq:
+                        visited[nidx] = 1
+                        comp.append(nidx)
+            if len(comp) >= min_hole_px:
+                for idx in comp:
+                    j = idx * 4
+                    data[j] = data[j + 1] = data[j + 2] = data[j + 3] = 0
 
     if defringe and green_screen:
         # 清理紧贴透明边缘的 1-2px JPEG 绿边残留
