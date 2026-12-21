@@ -425,5 +425,116 @@ class PetIntegrationTests(unittest.TestCase):
             self.assertIn("yield_ctrl=True", rep_display)
 
 
+class SettingsPopupBugfixTests(unittest.TestCase):
+    def test_main_autowake_exits_silently_without_waking_panel(self):
+        from petapp import main as pet_main, server, winutil
+        with mock.patch.object(pet_main, "setup_log"), \
+             mock.patch.object(winutil, "single_instance", return_value=False), \
+             mock.patch.object(server, "wake_running_instance") as mock_wake, \
+             mock.patch("sys.argv", ["usage-pet", "--autowake"]):
+            rc = pet_main.main()
+        self.assertEqual(rc, 0)
+        mock_wake.assert_not_called()
+
+        with mock.patch.object(pet_main, "setup_log"), \
+             mock.patch.object(winutil, "single_instance", return_value=False), \
+             mock.patch.object(server, "wake_running_instance", return_value=True) as mock_wake, \
+             mock.patch("sys.argv", ["usage-pet"]):
+            rc = pet_main.main()
+        self.assertEqual(rc, 0)
+        mock_wake.assert_called_once()
+
+    def test_wake_vbs_includes_autowake_flag(self):
+        from petapp import install_hooks
+        with tempfile.TemporaryDirectory() as tmp:
+            open(os.path.join(tmp, "usage-pet.exe"), "wb").close()
+            with mock.patch.object(install_hooks, "APP_DIR", tmp), \
+                 mock.patch.object(install_hooks, "is_windows", return_value=True):
+                wp = install_hooks.write_wake_script()
+                with open(wp, "r", encoding="utf-16") as fh:
+                    vbs = fh.read()
+            self.assertIn("--autowake", vbs)
+            self.assertIn("usage-pet.exe", vbs)
+
+    def test_open_panel_exits_sticky_settings_unless_explicit_tab(self):
+        _qapp()
+        from petapp.window import Pet
+        pet = Pet.__new__(Pet)
+        pet.ai_mode_on = True
+        pet.usage = SimpleNamespace(refresh_quota=mock.Mock())
+        pet.frameGeometry = lambda: QRect(100, 100, 120, 120)
+
+        nav_calls = []
+        tab_calls = []
+        shown = []
+
+        class FakePanel:
+            def __init__(self):
+                self.section = "settings"
+                self.provider = "claude"
+                self.sections = {"claude": "quota", "codex": "quota"}
+                self._vis = False
+
+            def isVisible(self):
+                return self._vis
+
+            def hide(self):
+                self._vis = False
+
+            def navigate(self, prov, sec):
+                nav_calls.append((prov, sec))
+                self.section = sec
+
+            def show_tab(self, tab):
+                tab_calls.append(tab)
+                self.section = str(tab)
+
+            def show_near(self, rect):
+                shown.append(rect)
+                self._vis = True
+
+        pet.panel = FakePanel()
+        # 1) 不带 tab 打开面板：应从粘滞的 settings 自动回到默认额度页
+        pet.open_panel(force_show=True)
+        self.assertEqual(nav_calls, [("claude", "quota")])
+        self.assertEqual(pet.panel.section, "quota")
+
+        # 2) 明确带 tab='settings' 打开：应正常进设置页
+        pet.panel.hide()
+        pet.open_panel(force_show=True, tab="settings")
+        self.assertEqual(tab_calls, ["settings"])
+        self.assertEqual(pet.panel.section, "settings")
+
+    def test_quota_hud_requires_deliberate_click_release(self):
+        _qapp()
+        from PySide6.QtCore import QEvent, QPointF
+        from PySide6.QtGui import QMouseEvent
+        from petapp.hud import QuotaHud
+
+        hud = QuotaHud()
+        hud.resize(200, 60)
+        clicks = []
+        hud.clicked.connect(lambda: clicks.append(True))
+
+        # 仅按下不抬起 -> 不触发
+        ev_down = QMouseEvent(QEvent.MouseButtonPress, QPointF(20, 20), QPointF(20, 20), QPointF(120, 120),
+                              Qt.LeftButton, Qt.LeftButton, Qt.NoModifier)
+        hud.mousePressEvent(ev_down)
+        self.assertEqual(clicks, [])
+
+        # 拖动超过 6px 后抬起 -> 不触发
+        ev_drag_up = QMouseEvent(QEvent.MouseButtonRelease, QPointF(40, 20), QPointF(40, 20), QPointF(140, 120),
+                                 Qt.LeftButton, Qt.NoButton, Qt.NoModifier)
+        hud.mouseReleaseEvent(ev_drag_up)
+        self.assertEqual(clicks, [])
+
+        # 原地轻点抬起 -> 触发一次
+        hud.mousePressEvent(ev_down)
+        ev_up = QMouseEvent(QEvent.MouseButtonRelease, QPointF(21, 21), QPointF(21, 21), QPointF(121, 121),
+                            Qt.LeftButton, Qt.NoButton, Qt.NoModifier)
+        hud.mouseReleaseEvent(ev_up)
+        self.assertEqual(clicks, [True])
+
+
 if __name__ == "__main__":
     unittest.main()

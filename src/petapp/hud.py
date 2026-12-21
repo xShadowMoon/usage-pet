@@ -149,7 +149,17 @@ class QuotaHud(QWidget):
 
     def mousePressEvent(self, event):
         if event.button() == Qt.LeftButton:
-            self.clicked.emit()
+            self._press_pos = event.globalPosition().toPoint()
+            event.accept()
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            press = getattr(self, "_press_pos", None)
+            self._press_pos = None
+            if press is not None:
+                rel = event.globalPosition().toPoint()
+                if (rel - press).manhattanLength() < 6 and self.rect().contains(event.position().toPoint()):
+                    self.clicked.emit()
             event.accept()
 
     def paintEvent(self, _event):

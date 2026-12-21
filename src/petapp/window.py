@@ -1515,6 +1515,10 @@ class Pet(QWidget):
             self.panel.show_tab(tab)
         elif not getattr(self, "ai_mode_on", True):
             self.panel.show_tab("wellness")
+        elif getattr(self.panel, "section", "") == "settings":
+            prov = getattr(self.panel, "provider", "claude") or "claude"
+            sec = (getattr(self.panel, "sections", None) or {}).get(prov, "quota")
+            self.panel.navigate(prov, sec)
         self.panel.show_near(self.frameGeometry())
         if getattr(self, "ai_mode_on", True):
             self.usage.refresh_quota()
@@ -4043,7 +4047,9 @@ class Pet(QWidget):
                 with open(wake_vbs, "rb") as fh:
                     raw = fh.read()
                 text = raw.decode("utf-16", "ignore") if raw.startswith((b"\xff\xfe", b"\xfe\xff")) else raw.decode("utf-8", "ignore")
-                if (not raw.startswith(b"\xff\xfe")) or ("claude-pet.exe" in text.lower() and os.path.isfile(os.path.join(APP_DIR, "usage-pet.exe"))):
+                if ((not raw.startswith(b"\xff\xfe"))
+                        or ("--autowake" not in text.lower())
+                        or ("claude-pet.exe" in text.lower() and os.path.isfile(os.path.join(APP_DIR, "usage-pet.exe")))):
                     from . import install_hooks
                     install_hooks.write_wake_script()
         except Exception:

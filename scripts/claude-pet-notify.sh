@@ -15,11 +15,11 @@ if ! curl -s -m 2 --noproxy 127.0.0.1 -X POST -H "Content-Type: application/json
   -o /dev/null "http://127.0.0.1:${PORT}/e/${EVT}?src=claude-pet" >/dev/null 2>&1; then
   if [ "$3" = "wake" ] && [ ! -e "$ROOT_DIR/data/no-autowake" ]; then
     if [ -x "$ROOT_DIR/UsagePet" ]; then
-      (cd "$ROOT_DIR" && nohup "$ROOT_DIR/UsagePet" >/dev/null 2>&1 &)
+      (cd "$ROOT_DIR" && nohup "$ROOT_DIR/UsagePet" --autowake >/dev/null 2>&1 &)
     elif [ -d "$ROOT_DIR/../../MacOS" ] && [ -x "$ROOT_DIR/../../MacOS/UsagePet" ]; then
-      (nohup "$ROOT_DIR/../../MacOS/UsagePet" >/dev/null 2>&1 &)
+      (nohup "$ROOT_DIR/../../MacOS/UsagePet" --autowake >/dev/null 2>&1 &)
     elif [ -d "$ROOT_DIR/src/petapp" ]; then
-      (cd "$ROOT_DIR" && PYTHONPATH="$ROOT_DIR/src${PYTHONPATH:+:$PYTHONPATH}" nohup python3 -m petapp >/dev/null 2>&1 &)
+      (cd "$ROOT_DIR" && PYTHONPATH="$ROOT_DIR/src${PYTHONPATH:+:$PYTHONPATH}" nohup python3 -m petapp --autowake >/dev/null 2>&1 &)
     fi
   fi
 fi

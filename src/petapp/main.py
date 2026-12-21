@@ -47,6 +47,7 @@ def main():
     parser = argparse.ArgumentParser(description="Claude 桌宠")
     parser.add_argument("--port", type=int, default=None, help="本地事件端口，默认 47828")
     parser.add_argument("--after", type=int, default=None, help="等这个进程退出后再启动（重启时用）")
+    parser.add_argument("--autowake", action="store_true", help="由 AI 钩子后台自动拉起：若桌宠已在运行则静默退出，不弹窗抢焦点")
     args = parser.parse_args()
 
     if args.after:
@@ -55,8 +56,10 @@ def main():
     if args.port:
         QSettings("ClaudePet", "ClaudePet").setValue("port", args.port)
 
-    # 已经有一只在跑了就别再开第二只，并直接把已在运行的桌宠与主面板唤起置顶
+    # 已经有一只在跑了就别再开第二只；仅用户手动重复启动才唤起现有窗口，钩子 --autowake 静默退出
     if not winutil.single_instance():
+        if args.autowake:
+            return 0
         from petapp.server import wake_running_instance
         saved_port = args.port or QSettings("ClaudePet", "ClaudePet").value("port", 47828)
         woke = wake_running_instance(saved_port)

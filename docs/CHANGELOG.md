@@ -2,6 +2,11 @@
 
 All notable changes to **Usage Pet** (formerly Claude Pet) are documented in this file.
 
+## v1.1.6 (2026-12-21)
+- **fix(autowake)**: Added `--autowake` flag to `main.py` and `wake.vbs` (auto-repaired on startup for existing installs), so background `SessionStart` hook wake-ups exit silently when Usage Pet is already running instead of sending `/wake` and unexpectedly popping up the main panel.
+- **fix(panel-settings)**: Reset sticky `settings` section back to the default quota view when `Pet.open_panel()` is triggered without an explicit `tab` (e.g. tray click, hover HUD click, middle-click, or context menu "打开用量面板"), preventing the Settings page from repeatedly reappearing after closing it.
+- **fix(hud)**: Changed `QuotaHud` click handling from immediate `mousePressEvent` to deliberate `mouseReleaseEvent` (`< 6px` drag tolerance within bounds) to prevent accidental panel popups when hovering near the pet.
+
 ## v1.1.5 (2026-12-13)
 - **feat(codex-rpc)**: Gracefully close `codex app-server` stdin before falling back to process-tree termination (preventing intermittent Windows `git.exe 0xc0000142` error dialogs), and add automatic Windows WSL fallback (`wsl_running_distros` / `find_wsl_codex`) when local Codex is unavailable and WSL is already running.
 - **feat(yield)**: Added temporary hover-`Ctrl` (macOS `⌥`) click-through yield (`yield_next` / `Pet._sync_yield_hover`): pressing `Ctrl` while hovering over the pet makes it translucent and click-through until the cursor leaves the pet, allowing normal clicks on buttons behind it without toggling global click-through.
