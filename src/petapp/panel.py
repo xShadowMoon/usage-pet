@@ -40,6 +40,7 @@ FONT_FAMILIES = ["Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Segoe 
 MODEL_RGB = [ROSE, WEEK, GOOD, WARN, (160, 120, 230), (90, 180, 210)]
 MIX_RGB = {"Claude Code": ROSE, "聊天": WEEK, "Cowork": GOOD, "其它": (200, 180, 190)}
 TABS = ("额度", "会话", "统计")
+SETTLE_MS = 30          # 刷新后等排版稳定的时间
 
 QSS = """
 QWidget { font-family: "Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI"; font-size: 13px; color: rgb(72, 56, 66); }
@@ -7051,8 +7052,16 @@ class UsagePanel(QWidget):
         plan = str(q.get("plan") or "").strip()
         self.plan.setText(plan.capitalize())
         self.plan.setVisible(ai_on and bool(plan) and self.section not in ('overview', 'dashboard', 'wellness', 'system', 'devices', 'providers', 'settings'))
-        self.pages[self.stack.currentIndex()].refresh()
+        # 改文字时排版要分几步才稳定，中间那几帧卡片是压扁的，先不画，等排好再画
+        self.stack.setUpdatesEnabled(False)
+        try:
+            self.pages[self.stack.currentIndex()].refresh()
+        finally:
+            QTimer.singleShot(SETTLE_MS, self._resume_painting)
         self.status.setText(self._status_text())
+
+    def _resume_painting(self):
+        self.stack.setUpdatesEnabled(True)
 
     def _status_text(self):
         if self.section == 'wellness':

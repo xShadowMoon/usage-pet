@@ -809,6 +809,7 @@ class TestSettingsUIAndUpdaterCleanupProperties(unittest.TestCase):
                 # Stop (Pure Pet Mode ON) -> Start (AI Mode back ON)
                 hub.stop()
                 before_restart = calls["n"]
+                hub._last_fetch = 0.0               # 当作离上次请求已经过了最短间隔
                 hub.start()
                 deadline = _time.time() + 3.0
                 while calls["n"] <= before_restart and _time.time() < deadline:

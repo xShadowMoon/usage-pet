@@ -1098,7 +1098,10 @@ class Pet(QWidget):
                 p.stop()
             except Exception:
                 pass
-            for sig, slot in ((p.alert, self._provider_alert), (p.changed, self._sync_extra_hud)):
+            links = [(p.alert, self._provider_alert)]
+            if p.kind not in ("claude", "codex"):
+                links.append((p.changed, self._sync_extra_hud))
+            for sig, slot in links:
                 try:
                     sig.disconnect(slot)
                 except (RuntimeError, TypeError):

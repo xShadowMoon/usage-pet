@@ -12,8 +12,8 @@ class CodexProvider(Provider):
     def __init__(self, monitor, pid="codex", name="Codex"):
         super().__init__(pid, name)
         self.monitor = monitor
-        monitor.quota_changed.connect(self.changed.emit)
-        monitor.status_changed.connect(self.changed.emit)
+        monitor.quota_changed.connect(self.changed)
+        monitor.status_changed.connect(self.changed)
 
     def snapshot(self, now):
         mon = self.monitor
@@ -53,7 +53,7 @@ class CodexProvider(Provider):
     def stop(self):
         for sig in (self.monitor.quota_changed, self.monitor.status_changed):
             try:
-                sig.disconnect(self.changed.emit)
+                sig.disconnect(self.changed)
             except (RuntimeError, TypeError):
                 pass
 

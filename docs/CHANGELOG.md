@@ -17,6 +17,7 @@ All notable changes to **Usage Pet** (formerly Claude Pet) are documented in thi
 - **fix(data)**: A data file that cannot be parsed is kept as `.broken` before it is overwritten.
 - **fix(strip)**: The top bar no longer hides for maximized windows when the taskbar auto-hides, or during Alt+Tab, and picks the right screen when monitors use different scaling.
 - **fix(updater)**: Updates without a SHA256 file are refused, and a failed update also restores `assets`, `tools` and top-level files.
+- **fix(panel)**: Quota cards no longer flash squashed for a moment when the numbers refresh. Toggling AI mode repeatedly no longer sends a quota request each time, and old provider signals are disconnected properly.
 
 ## v1.1.7 (2026-12-22)
 - **fix(autowake)**: `/wake` now opens the quota panel only for an explicit user relaunch (`{"source": "user"}`). Requests without a source, such as those sent by an older Usage Pet copy or a stale `wake.vbs` that a `SessionStart` hook still points to, are ignored. v1.1.6 only fixed the launcher script in the current install folder, so those callers could still pop up the panel.

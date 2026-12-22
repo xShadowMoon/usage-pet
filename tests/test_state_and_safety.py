@@ -10,6 +10,7 @@ import sys
 import tempfile
 import time
 import unittest
+import warnings
 from types import SimpleNamespace
 from unittest import mock
 
@@ -20,10 +21,13 @@ if SRC not in sys.path:
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QRect
+from PySide6.QtCore import QObject, QRect, Signal
 from PySide6.QtWidgets import QApplication
 
-from petapp import agent_stats, cc_status, common, install_hooks, server, strip, updater, window, winutil
+from petapp import (agent_stats, cc_status, codex, common, install_hooks, server, strip, updater, usage, window,
+                    winutil)
+from petapp.providers.claude import ClaudeProvider
+from petapp.providers.codex import CodexProvider
 from petapp.sessions import SessionTracker
 from petapp.window import Pet
 
@@ -150,6 +154,42 @@ class PetStateTests(unittest.TestCase):
         Pet._mark_budget_alert(pet, "day", "2026-12-22")
         self.assertEqual(pet._budget_alert_day, "2026-12-22")
         self.assertEqual(store, {"budget_alert_day": "2026-12-22"})
+
+
+class ToggleTests(unittest.TestCase):
+    def test_stopped_provider_no_longer_reacts(self):
+        class Source(QObject):
+            quota_changed = Signal()
+            status_changed = Signal()
+            quota = None
+
+        for cls in (ClaudeProvider, CodexProvider):
+            src = Source()
+            seen = []
+            with warnings.catch_warnings():
+                warnings.simplefilter("error")
+                p = cls(src)
+                p.changed.connect(lambda: seen.append(1))
+                src.quota_changed.emit()
+                p.stop()
+            src.quota_changed.emit()
+            src.status_changed.emit()
+            self.assertEqual(seen, [1], cls.__name__)
+
+    def test_toggling_does_not_send_a_request_each_time(self):
+        hub = usage.UsageHub(cli_fallback=False)
+        hub._last_fetch = time.time()
+        with mock.patch.object(usage.threading, "Thread"):
+            hub.start()
+        self.assertGreater(hub._qdue, time.time() + 30)
+
+        mon = codex.CodexMonitor(tempfile.gettempdir())
+        mon._last_attempt = time.monotonic()
+        stop = mock.Mock(is_set=mock.Mock(side_effect=[False, True]))
+        with mock.patch.object(mon._quota_wake, "wait") as wait, mock.patch.object(mon, "_fetch_quota") as fetch:
+            mon._quota_loop(stop)
+        self.assertGreater(wait.call_args[0][0], 30)
+        fetch.assert_not_called()
 
 
 class HookSettingsTests(TempCase):
