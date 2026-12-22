@@ -1267,10 +1267,9 @@ class QuotaStrip(QWidget):
         if rect:
             sc = self.target_screen()
             if sc is not None:
+                # Qt 的屏幕左上角就是物理坐标，只有宽高按缩放换算过；多屏缩放不同时只能比左上角
                 g = sc.geometry()
-                ratio = sc.devicePixelRatio() or 1.0
-                cx, cy = (rect[0] + rect[2]) / 2 / ratio, (rect[1] + rect[3]) / 2 / ratio
-                hidden = g.left() <= cx <= g.right() + 1 and g.top() <= cy <= g.bottom() + 1
+                hidden = abs(rect[0] - g.left()) <= 1 and abs(rect[1] - g.top()) <= 1
             else:
                 hidden = True
         if hidden != self._fs_hidden:

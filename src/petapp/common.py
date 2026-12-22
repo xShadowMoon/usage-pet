@@ -39,15 +39,35 @@ def data_path(name):
 
 
 def load_json(path, default=None):
+    for attempt in range(3):
+        try:
+            with open(path, "r", encoding="utf-8") as fh:
+                return json.load(fh)
+        except PermissionError:             # Windows 上别的程序正占着，稍等再读，别当成空的
+            time.sleep(0.05)
+        except ValueError:
+            _keep_broken(path)
+            return default
+        except Exception:
+            return default
+    return default
+
+
+def _keep_broken(path):
+    """桌宠自己的数据文件读不懂时先留一份 .broken，免得接下来保存就把它覆盖掉。别的程序的文件不碰。"""
+    import shutil
     try:
-        with open(path, "r", encoding="utf-8") as fh:
-            return json.load(fh)
-    except Exception:
-        return default
+        if os.path.realpath(path).startswith(os.path.realpath(DATA_DIR) + os.sep) and os.path.getsize(path):
+            shutil.copy2(path, path + ".broken")
+    except OSError:
+        pass
+
+
+SAVE_ERRORS = {}        # 没存上的数据文件：文件名 -> (时间, 原因)，存上了就去掉
 
 
 def save_json(path, data):
-    """先写唯一临时文件再原子替换，写到一半断电或多线程并发也不会把旧文件弄坏。"""
+    """先写唯一临时文件再原子替换，写到一半断电或多线程并发也不会把旧文件弄坏。返回存上了没有。"""
     import tempfile
     parent = os.path.dirname(os.path.abspath(path)) or "."
     tmp = None
@@ -58,12 +78,16 @@ def save_json(path, data):
             json.dump(data, fh, ensure_ascii=False, separators=(",", ":"))
         os.replace(tmp, path)
         tmp = None
-    except Exception:
+        SAVE_ERRORS.pop(os.path.basename(path), None)
+        return True
+    except Exception as err:
+        SAVE_ERRORS[os.path.basename(path)] = (time.time(), str(err))
         if tmp:
             try:
                 os.remove(tmp)
             except OSError:
                 pass
+        return False
 
 
 def parse_iso(text):

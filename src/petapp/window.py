@@ -79,6 +79,15 @@ DRAG_THRESHOLD = 5
 MOVE_ART_SPEED = 22.0           # 水平速度超过这个就播走路动作
 SLEEP_AFTER_S = 300             # 五分钟没人理就打盹
 IDLE_RESET_S = 150              # 这么久没收到事件就回待机
+AGENT_STATE_S = 600             # 外部 Agent 报过的状态最多信这么久，免得它退出后一直停在"等你"
+
+
+def _hour(value, default):
+    """设置里的钟点。0 点是合法的，不能当成没设。"""
+    try:
+        return int(float(value)) % 24
+    except (TypeError, ValueError):
+        return default
 
 SCALE_CHOICES = [0.45, 0.6, 0.75, 0.9, 1.1, 1.35]
 
@@ -203,8 +212,8 @@ class Pet(QWidget):
         self.glass_opacity = set_glass_opacity(st.value("glass_opacity", GLASS_OPACITY_DEFAULT))
         self.dialogue_pack = str(st.value("dialogue_pack", "default") or "default")
         self.quiet_hours_on = st.value("quiet_hours_on", False, type=bool)
-        self.quiet_start_hour = int(st.value("quiet_start_hour", 23) or 23) % 24
-        self.quiet_end_hour = int(st.value("quiet_end_hour", 8) or 8) % 24
+        self.quiet_start_hour = _hour(st.value("quiet_start_hour", 23), 23)
+        self.quiet_end_hour = _hour(st.value("quiet_end_hour", 8), 8)
         self.sound_done_path = str(st.value("sound_done_path", "") or "")
         self.sound_waiting_path = str(st.value("sound_waiting_path", "") or "")
         self.boss_key = str(st.value("hotkey_boss", "Alt+Shift+P") or "")
@@ -221,7 +230,7 @@ class Pet(QWidget):
         self.webhook_on = st.value("webhook_notify", False, type=bool)
         self.webhook_url = str(st.value("webhook_url", "") or "")
         self.monthly_budget_usd = float(st.value("monthly_budget_usd", 0.0) or 0.0)
-        self._budget_alert_month = ""
+        self._budget_alert_month = str(st.value("budget_alert_month", "") or "")
         self._boss_hidden = False
         self._pet_only_hidden = False
         self._menu_open = False
@@ -317,6 +326,7 @@ class Pet(QWidget):
         self.usage.local_changed.connect(self.on_local_usage)
         self.usage.turn_cost.connect(self.on_turn_cost)
         self.tracker = SessionTracker()
+        self._agent_states = {}         # (Agent, 会话) -> (状态, 时间)
         self.codex = CodexMonitor()
         self.codex.enabled = self.codex_on
         self.codex.updated.connect(self.on_codex)
@@ -347,7 +357,7 @@ class Pet(QWidget):
         self.apply_on_top()
 
         self.daily_budget_usd = float(self.settings.value("daily_budget_usd", 0.0) or 0.0)
-        self._budget_alert_day = ""
+        self._budget_alert_day = str(self.settings.value("budget_alert_day", "") or "")
         self.gemini_local = {"ready": False, "at": 0.0, "found": False, "days": {}, "sessions": []}
         self.local_agents = {}
         self._gemini_scanning = False
@@ -520,11 +530,22 @@ class Pet(QWidget):
     def _derived_base(self):
         """按会话和专注模式，现在该摆什么常驻表情。都没有就返回 None。"""
         shown = self.tracker.display()
-        if shown:
-            return shown
+        agents = self._agent_states_now()
+        if shown == "waiting" or "waiting" in agents:
+            return "waiting"
+        if shown or agents:
+            return shown or agents[-1]
         if self.focus_on:
             return "working" if self.focus_phase == "work" else "resting"
         return None
+
+    def _agent_states_now(self):
+        """外部 Agent（Gemini CLI、Cursor 等）还算数的状态，按时间先后。"""
+        now = time.time()
+        states = getattr(self, "_agent_states", {})
+        for key in [k for k, (_st, at) in states.items() if now - at > AGENT_STATE_S]:
+            del states[key]
+        return [st for st, _at in sorted(states.values(), key=lambda x: x[1])]
 
     def _sync_derived_state(self, reset_to_idle=False):
         """立刻把会话推导出的常驻动作同步到桌宠（不刷气泡，不等 1 秒巡检）。"""
@@ -665,7 +686,7 @@ class Pet(QWidget):
             ledger.record("pet", src="claude", ev=ev_raw or event, tool=tool_raw, sid=sid_raw,
                           result="played", detail=f"state={self.state}")
         else:
-            self._sync_derived_state(reset_to_idle=(event == "session_end"))
+            self._sync_derived_state(reset_to_idle=(event in ("session_end", "interrupted")))
             ledger.record("pet", src="claude", ev=ev_raw or event, tool=tool_raw, sid=sid_raw,
                           result="quiet", detail=f"state={self.state}")
         self._refresh_views()
@@ -1170,7 +1191,7 @@ class Pet(QWidget):
         self.daily_budget_usd = val
         self.settings.setValue("daily_budget_usd", val)
         if val <= 0:
-            self._budget_alert_day = ""
+            self._mark_budget_alert("day", "")
         else:
             self._check_daily_budget()
         return val
@@ -1180,7 +1201,7 @@ class Pet(QWidget):
         self.monthly_budget_usd = val
         self.settings.setValue("monthly_budget_usd", val)
         if val <= 0:
-            self._budget_alert_month = ""
+            self._mark_budget_alert("month", "")
         else:
             self._check_daily_budget()
         return val
@@ -1242,6 +1263,11 @@ class Pet(QWidget):
         )
         return True
 
+    def _mark_budget_alert(self, period, value):
+        """记下这一天 / 这个月提醒过了，存进设置，重启后不再重复提醒。"""
+        setattr(self, f"_budget_alert_{period}", value)
+        self.settings.setValue(f"budget_alert_{period}", value)
+
     def _check_daily_budget(self):
         daily_lim = float(getattr(self, "daily_budget_usd", 0.0) or 0.0)
         month_lim = float(getattr(self, "monthly_budget_usd", 0.0) or 0.0)
@@ -1270,12 +1296,12 @@ class Pet(QWidget):
         except Exception:
             return
         if need_daily and today_cost >= daily_lim:
-            self._budget_alert_day = today
+            self._mark_budget_alert("day", today)
             msg = f"今日估算花费 {fmt_money(today_cost)} 已达日预算 {fmt_money(daily_lim)}"
             self.play_once("alarmed", msg, hold_ms=6500)
             self.notify_external("日预算提醒", msg, event="budget_daily")
         if need_month and month_cost >= month_lim:
-            self._budget_alert_month = month_key
+            self._mark_budget_alert("month", month_key)
             msg = f"本月估算花费 {fmt_money(month_cost)} 已达月预算 {fmt_money(month_lim)}"
             self.play_once("alarmed", msg, hold_ms=6500)
             self.notify_external("月预算提醒", msg, event="budget_monthly")
@@ -1352,6 +1378,10 @@ class Pet(QWidget):
             "idle": ("idle", "已空闲", "base"),
         }
         pet_state, default_msg, kind = state_map.get(state, ("working", "有新动态", "base"))
+        key = (aid, str(data.get("session_id") or ""))
+        self._agent_states.pop(key, None)
+        if kind == "base" and pet_state != "idle":
+            self._agent_states[key] = (pet_state, now)
         msg = default_msg if self.privacy else (clip(title, 34) if title else default_msg)
         bubble = "" if (self.dnd or self.card.isVisible()) else f"[{clip(agent_name, 12)}] {msg}"
         if not self.pending:
@@ -1360,7 +1390,7 @@ class Pet(QWidget):
                 self.play_once(pet_state, bubble, hold_ms=3400)
             else:
                 self._overlay_until = 0.0
-                self.set_base_state(pet_state, bubble, bubble_ms=4200)
+                self.set_base_state(self._derived_base() or pet_state, bubble, bubble_ms=4200)
             ledger.record("pet", src="agent", ev=state, tool=aid,
                           sid=str(data.get("session_id") or ""),
                           result="played", detail=f"state={pet_state}")
@@ -1580,6 +1610,7 @@ class Pet(QWidget):
                 except Exception:
                     pass
             self._drop_cards()
+            self._agent_states.clear()
             if getattr(self, "hud", None) is not None and self.hud.isVisible():
                 self.hud.hide()
             if getattr(self, "strip", None) is not None:
@@ -2461,7 +2492,11 @@ class Pet(QWidget):
             self._status_files_at = now
             try:
                 pending = {r["sid"] for r in self.pending.values()}
-                if cc_status.apply_statuses(self.tracker, cc_status.read_statuses(), pending, now):
+                statuses = cc_status.read_statuses()
+                if cc_status.apply_interrupts(self.tracker, statuses, pending, now):
+                    self._sync_derived_state(reset_to_idle=True)
+                    self._refresh_views()
+                if cc_status.apply_statuses(self.tracker, statuses, pending, now):
                     self._refresh_views()
             except Exception:
                 pass
@@ -4033,13 +4068,21 @@ class Pet(QWidget):
             return
         try:
             from . import install_hooks
-            st = install_hooks.hooks_status()
-            if st.get("installed") and not st.get("path_matches") and not st.get("error"):
+            if not self.port:
+                return
+            st = install_hooks.hooks_status(port=self.port)
+            if st.get("installed") and not st.get("error") and not (st.get("path_matches") and st.get("port_matches")):
                 install_hooks.install_hooks_api(
                     port=self.port,
                     approve=self.approvals_on,
                     statusline=True,
                 )
+            # 端口被别的程序占用时桌宠会换一个，别的 Agent 也要跟着改，不然事件都发去旧端口
+            for status, install in ((agent_stats.gemini_hooks_status, agent_stats.install_gemini_hooks),
+                                    (agent_stats.cursor_hooks_status, agent_stats.install_cursor_hooks)):
+                st = status(port=self.port)
+                if st.get("installed") and not st.get("port_matches"):
+                    install(port=self.port)
         except Exception:
             pass
 
@@ -4082,6 +4125,11 @@ class Pet(QWidget):
 
     def connect_claude_hooks(self, quiet=False):
         from . import install_hooks
+        if not self.port:
+            msg = "桌宠的本机端口没有启动，先重启桌宠再连接"
+            if not quiet:
+                self.say(msg, 5500)
+            return False, msg
         ok, msg = install_hooks.install_hooks_api(
             port=self.port,
             approve=self.approvals_on,
@@ -5171,8 +5219,8 @@ class Pet(QWidget):
         set_proxy(self.settings.value("proxy_url", ""))
         self.dialogue_pack = str(self.settings.value("dialogue_pack", "default") or "default")
         self.quiet_hours_on = self.settings.value("quiet_hours_on", False, type=bool)
-        self.quiet_start_hour = int(self.settings.value("quiet_start_hour", 23) or 23) % 24
-        self.quiet_end_hour = int(self.settings.value("quiet_end_hour", 8) or 8) % 24
+        self.quiet_start_hour = _hour(self.settings.value("quiet_start_hour", 23), 23)
+        self.quiet_end_hour = _hour(self.settings.value("quiet_end_hour", 8), 8)
         self.sound_done_path = str(self.settings.value("sound_done_path", "") or "")
         self.sound_waiting_path = str(self.settings.value("sound_waiting_path", "") or "")
         self.toast_on = self.settings.value("toast_notify", False, type=bool)

@@ -317,6 +317,11 @@ class _Handler(BaseHTTPRequestHandler):
         pass
 
 
+class _HTTPServer(ThreadingHTTPServer):
+    # Windows 上开了地址复用，端口被别的程序占着也能绑成功，事件就不知道发给谁了；关掉才会报错、换下一个端口
+    allow_reuse_address = os.name != "nt"
+
+
 class EventServer:
     def __init__(self, port=DEFAULT_PORT):
         self.wanted_port = port
@@ -329,7 +334,7 @@ class EventServer:
         for offset in range(PORT_TRIES):
             port = self.wanted_port + offset
             try:
-                self.httpd = ThreadingHTTPServer(("127.0.0.1", port), _Handler)
+                self.httpd = _HTTPServer(("127.0.0.1", port), _Handler)
             except OSError as err:
                 last_err = err
                 continue
