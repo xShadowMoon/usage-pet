@@ -7,6 +7,7 @@ Claude Code 要你确认的时候（跑命令、改文件、问你问题、批�
 几个保护：
 - 卡片出来后按钮先锁 0.6 秒，防止手快误点；
 - "总是允许"只用 Claude Code 自己建议的规则，而且只加"允许"类的；
+- 命令太长、一屏放不下时，滚到底看完才能点允许；
 - 等太久没人点，就什么都不回，交回窗口里让你点。
 """
 
@@ -238,7 +239,7 @@ def describe_request(tool, inp):
     if tool in ("Bash", "PowerShell"):
         desc = inp.get("description") or ""
         return (f"想跑一条命令：{clip(desc, 22)}" if desc else "想跑一条命令",
-                clip(inp.get("command") or "", 700), True)
+                str(inp.get("command") or ""), True)
     if tool in ("Edit", "MultiEdit"):
         path = inp.get("file_path") or ""
         old = str(inp.get("old_string") or "").strip().splitlines()
@@ -267,8 +268,8 @@ def describe_request(tool, inp):
     if tool.startswith("mcp__"):
         parts = tool.split("__")
         server = parts[1] if len(parts) > 2 else ""
-        return f"想用 {server} 的 {parts[-1]}", clip(json.dumps(inp, ensure_ascii=False), 400), True
-    return f"想用 {tool}", clip(json.dumps(inp, ensure_ascii=False), 300), True
+        return f"想用 {server} 的 {parts[-1]}", json.dumps(inp, ensure_ascii=False), True
+    return f"想用 {tool}", json.dumps(inp, ensure_ascii=False), True
 
 
 def allow_suggestions(suggestions):
@@ -381,6 +382,8 @@ class ApprovalCard(QWidget):
         self._qbox = None
         self._other = None
         self.feedback = None
+        self._must_read = None        # 内容没看完之前锁住"允许"的那个文本框
+        self._read_hint = None
 
         self._tick = QTimer(self)
         self._tick.timeout.connect(self._on_tick)
@@ -444,6 +447,8 @@ class ApprovalCard(QWidget):
         p = req.get("payload") or {}
         tool = p.get("tool_name") or ""
         inp = p.get("tool_input") if isinstance(p.get("tool_input"), dict) else {}
+        self._must_read = None
+        self._read_hint = None
         clear_layout(self.box)
 
         head = QHBoxLayout()
@@ -459,7 +464,7 @@ class ApprovalCard(QWidget):
         self.box.addLayout(head)
 
         if tool == "AskUserQuestion" and inp.get("questions"):
-            self._build_questions(inp)
+            self._build_questions(inp, privacy)
         elif tool == "ExitPlanMode":
             self._build_plan(inp, privacy)
         else:
@@ -516,16 +521,23 @@ class ApprovalCard(QWidget):
                 view.setMaximumHeight(148)
                 view.setMinimumHeight(68)
                 self.box.addWidget(view)
+                self._read_hint = label("内容较长，滚到底看完才能允许", "sub")
+                self.box.addWidget(self._read_hint)
+                self._must_read = view
+                view.verticalScrollBar().valueChanged.connect(lambda _=0: self._check_read())
             else:
                 self.box.addWidget(label(body, "code" if mono else "sub"))
         row = QHBoxLayout()
         row.setSpacing(6)
-        row.addWidget(button("允许", "allow", lambda: self._decide({"behavior": "allow"})))
+        allow_btn = button("允许", "allow", lambda: self._decide({"behavior": "allow"}))
+        allow_btn.setProperty("needs_read", True)
+        row.addWidget(allow_btn)
         always = allow_suggestions(suggestions)
         if always:
             text, tip = describe_suggestions(always)
             btn = button(text, None, lambda: self._decide({"behavior": "allow", "updatedPermissions": always}))
             btn.setToolTip(tip)
+            btn.setProperty("needs_read", True)
             row.addWidget(btn)
         row.addWidget(button("拒绝", "deny", lambda: self._decide(
             {"behavior": "deny", "message": "用户在桌宠上拒绝了这一步。"})))
@@ -562,11 +574,11 @@ class ApprovalCard(QWidget):
             msg += f"用户的意见：{note}"
         self._decide({"behavior": "deny", "message": msg})
 
-    def _build_questions(self, inp):
+    def _build_questions(self, inp, privacy=False):
         self._input = dict(inp)
         self._questions = [q for q in inp.get("questions") or [] if isinstance(q, dict)]
         if not self._questions:
-            self._build_tool("AskUserQuestion", inp, [])
+            self._build_tool("AskUserQuestion", inp, [], privacy)
             return
         self._answers = {}
         self._qi = 0
@@ -693,8 +705,23 @@ class ApprovalCard(QWidget):
             return
         self._locked = False
         self._locked_until = 0.0
+        self._check_read()
         for btn in self.frame.findChildren(QPushButton):
-            btn.setEnabled(True)
+            btn.setEnabled(self._must_read is None or not btn.property("needs_read"))
+
+    def _check_read(self):
+        """长内容滚到底了就放开"允许"。锁定期间排版还没稳，滚动条范围不可信，等解锁时再看。"""
+        if self._must_read is None or self._locked:
+            return
+        bar = self._must_read.verticalScrollBar()
+        if bar.value() < bar.maximum() - 2:
+            return
+        self._must_read = None
+        if self._read_hint is not None:
+            self._read_hint.setText("已看完全部内容")
+        for btn in self.frame.findChildren(QPushButton):
+            if btn.property("needs_read"):
+                btn.setEnabled(True)
 
     def _relayout(self):
         self.frame.layout().activate()

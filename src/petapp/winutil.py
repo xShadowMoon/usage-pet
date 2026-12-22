@@ -328,6 +328,45 @@ def bring_to_front(hwnd, topmost=True):
         return False
 
 
+def _sunk_below_normal(hwnd):
+    """置顶窗口是不是已经沉了：丢了置顶样式，或者有看得见的普通窗口排在它上面。"""
+    GWL_EXSTYLE, WS_EX_TOPMOST, GW_HWNDPREV = -20, 0x0008, 3
+    user32.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
+    user32.GetWindowLongW.restype = ctypes.c_long
+    user32.GetWindow.argtypes = [wintypes.HWND, wintypes.UINT]
+    user32.GetWindow.restype = wintypes.HWND
+    user32.IsWindowVisible.argtypes = [wintypes.HWND]
+    if not user32.GetWindowLongW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST:
+        return True
+    above = user32.GetWindow(hwnd, GW_HWNDPREV)
+    for _ in range(1000):                       # 遍历时层级可能在变，设个上限免得绕圈
+        if not above:
+            return False
+        if user32.IsWindowVisible(above) and not user32.GetWindowLongW(above, GWL_EXSTYLE) & WS_EX_TOPMOST:
+            return True
+        above = user32.GetWindow(above, GW_HWNDPREV)
+    return False
+
+
+def ensure_topmost(hwnd):
+    """置顶窗口沉到普通窗口下面时提回最上层，不激活、不抢焦点。真的动手提了才返回 True。"""
+    if not IS_WIN or not hwnd:
+        return False
+    try:
+        hwnd_val = int(hwnd)
+        if not _sunk_below_normal(hwnd_val):
+            return False
+        user32.SetWindowPos.argtypes = [
+            wintypes.HWND, ctypes.c_void_p,
+            ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+            ctypes.c_uint,
+        ]
+        # HWND_TOPMOST = -1; SWP_NOSIZE|SWP_NOMOVE|SWP_NOACTIVATE|SWP_NOOWNERZORDER = 0x0213
+        return bool(user32.SetWindowPos(hwnd_val, ctypes.c_void_p(-1), 0, 0, 0, 0, 0x0213))
+    except Exception:
+        return False
+
+
 def wait_for_exit(pid, timeout_s=15.0):
     """等一个进程退出。重启的时候，新的一只要等旧的那只把锁和端口放掉。"""
     if not IS_WIN:

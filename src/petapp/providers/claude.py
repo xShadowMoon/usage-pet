@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Claude：额度还是 usage.UsageHub 去拿（令牌 → 命令行兜底那一套，行为不变），这里只把它换成统一的样子。"""
 
+from ..usage import STALE_SHOW_S
 from . import Provider, register
 
 
@@ -32,7 +33,9 @@ class ClaudeProvider(Provider):
             wins.append({"key": key, "label": w.get("label") or key, "used": float(w["used"]),
                          "resets_at": w.get("resets_at"), "unit": "%",
                          "detail": "已重置，等刷新" if w.get("after_reset") else ""})
-        if wins and _call_with_now(hub.quota_fresh, now):
+        detail_age = getattr(hub, "detail_age", None)
+        detail_fresh = detail_age is None or _call_with_now(detail_age, now) < STALE_SHOW_S
+        if wins and detail_fresh and _call_with_now(hub.quota_fresh, now):
             for m in q.get("money") or []:
                 limit = float(m.get("limit") or 0)
                 if limit > 0:
