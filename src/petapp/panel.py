@@ -1128,6 +1128,8 @@ class QuotaPage(QWidget):
         b.addWidget(self.five_pred)
         self.five_local = make_label("", "tiny", wrap=True)
         b.addWidget(self.five_local)
+        self.five_src = make_label("", "tiny", wrap=True)
+        b.addWidget(self.five_src)
         b.addStretch(1)
 
         self.week_box, b = make_box()
@@ -1147,6 +1149,8 @@ class QuotaPage(QWidget):
         b.addWidget(self.week_local)
         self.week_pred = make_label("", "sub", wrap=True)
         b.addWidget(self.week_pred)
+        self.week_src = make_label("", "tiny", wrap=True)
+        b.addWidget(self.week_src)
         b.addStretch(1)
 
         lay.addLayout(self.top_grid)
@@ -1279,7 +1283,8 @@ class QuotaPage(QWidget):
         if five is not None:
             used = five["used"]
             remain = max(0.0, 100.0 - used)
-            rgb = remain_rgb(remain)
+            rgb = MUTED if five.get("age", 0) >= DETAIL_AGE_NOTE_S else remain_rgb(remain)
+            self.five_src.setText(hub.window_note("five_hour"))
             self.five_big.set_value(remain)
             self._tint("five", self.five_big, rgb)
             used_text = f"已用 {used:.0f}%"
@@ -1327,7 +1332,8 @@ class QuotaPage(QWidget):
         if week is not None:
             used = week["used"]
             remain = max(0.0, 100.0 - used)
-            rgb = WEEK if remain > 20 else remain_rgb(remain)
+            rgb = MUTED if week.get("age", 0) >= DETAIL_AGE_NOTE_S else WEEK if remain > 20 else remain_rgb(remain)
+            self.week_src.setText(hub.window_note("seven_day"))
             self.week_big.set_value(remain)
             self._tint("week", self.week_big, rgb)
             self.week_used.setText(f"已用 {used:.0f}%")
@@ -1431,7 +1437,8 @@ class QuotaPage(QWidget):
             if (w.get("age") or 0) >= DETAIL_AGE_NOTE_S:
                 text += f" · {fmt_span(w['age'])}前的数据"
             val.setText(text)
-            bar.set(remain / 100.0, remain_rgb(remain))
+            old = (w.get("age") or 0) >= DETAIL_AGE_NOTE_S
+            bar.set(remain / 100.0, MUTED if old else remain_rgb(remain))
 
 
 # ---------------------------------------------------------------------------
@@ -3137,6 +3144,26 @@ class ProvidersPage(QWidget):
         row.addWidget(self.refill_cb)
         row.addStretch(1)
         b.addLayout(row)
+        row = QHBoxLayout()
+        row.setSpacing(6)
+        row.addWidget(make_label("单独设置", "sub"))
+        self.low_pct_by_kind = {}
+        for kind, name in (("claude", "Claude"), ("codex", "Codex")):
+            row.addWidget(make_label(name, "sub"))
+            spin = QDoubleSpinBox()
+            spin.setButtonSymbols(QAbstractSpinBox.NoButtons)
+            spin.setRange(-1, 95)
+            spin.setDecimals(0)
+            spin.setSuffix("%")
+            spin.setSpecialValueText("跟随")
+            spin.setMinimumWidth(66)
+            spin.setToolTip("剩多少时提醒；0 = 不提醒，-1 = 跟随上面的低额提醒")
+            spin.setValue(self._float(pet.settings.value(f"quota_alert_low_pct_{kind}", -1.0), -1.0))
+            spin.valueChanged.connect(self._save_alert_prefs)
+            row.addWidget(spin)
+            self.low_pct_by_kind[kind] = spin
+        row.addStretch(1)
+        b.addLayout(row)
 
         brow = QHBoxLayout()
         brow.setSpacing(6)
@@ -3283,7 +3310,8 @@ class ProvidersPage(QWidget):
         self._save_proxy()
 
     def _save_alert_prefs(self):
-        self.pet.set_alert_prefs(self.low_pct_spin.value(), self.refill_cb.isChecked())
+        self.pet.set_alert_prefs(self.low_pct_spin.value(), self.refill_cb.isChecked(),
+                                 {k: s.value() for k, s in self.low_pct_by_kind.items()})
 
     def _toggle_deepseek(self, on):
         conf = [c for c in self._confs() if c["kind"] != "deepseek"]

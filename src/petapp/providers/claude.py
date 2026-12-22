@@ -32,7 +32,8 @@ class ClaudeProvider(Provider):
                 continue
             wins.append({"key": key, "label": w.get("label") or key, "used": float(w["used"]),
                          "resets_at": w.get("resets_at"), "unit": "%",
-                         "detail": "已重置，等刷新" if w.get("after_reset") else ""})
+                         "detail": "已重置，等刷新" if w.get("after_reset") else "",
+                         "age": w.get("age") or 0})
         detail_age = getattr(hub, "detail_age", None)
         detail_fresh = detail_age is None or _call_with_now(detail_age, now) < STALE_SHOW_S
         if wins and detail_fresh and _call_with_now(hub.quota_fresh, now):

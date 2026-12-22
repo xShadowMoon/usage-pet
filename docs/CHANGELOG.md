@@ -2,6 +2,14 @@
 
 All notable changes to **Usage Pet** (formerly Claude Pet) are documented in this file.
 
+## Unreleased
+- **fix(history)**: Quota history keeps one point per 4 minutes with its peak, so frequent `statusLine` pushes no longer erase peaks or break the "runs out in" forecast for the 5-hour and weekly windows.
+- **fix(codex)**: Codex windows are named by their duration instead of their position, windows an account no longer has disappear, and a 5-hour window that just reset shows "待刷新" in place instead of letting the weekly number take its spot. The quota is asked again a few seconds after a reset.
+- **fix(threads)**: Toggling AI mode while a request is running no longer leaves duplicate polling threads or freezes the window.
+- **feat(quota)**: The 5-hour and weekly cards show where each number came from and how old it is. Numbers older than 20 minutes turn grey.
+- **feat(alerts)**: Claude and Codex low-quota alerts follow the threshold in settings, with an optional value for each. With the default of 20%, the weekly alert steps change from 75/90/100% used to 80/95/100%.
+- **fix(security)**: The local port rejects requests that come from web pages (foreign `Host`, `Origin` or `Sec-Fetch-Site`) with 403.
+
 ## v1.1.7 (2026-12-22)
 - **fix(autowake)**: `/wake` now opens the quota panel only for an explicit user relaunch (`{"source": "user"}`). Requests without a source, such as those sent by an older Usage Pet copy or a stale `wake.vbs` that a `SessionStart` hook still points to, are ignored. v1.1.6 only fixed the launcher script in the current install folder, so those callers could still pop up the panel.
 - **fix(autowake)**: A second instance launched from a Claude Code hook environment (`CLAUDE_PROJECT_DIR` / `CLAUDECODE`) exits silently even when the launcher script lacks `--autowake`.

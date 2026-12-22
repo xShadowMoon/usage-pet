@@ -28,11 +28,12 @@ from collections import deque
 from PySide6.QtCore import QObject, Signal
 
 from . import __version__, claude_auth, usage_cli
-from .common import (claude_home, data_path, day_key, fmt_clock, fmt_money,
+from .common import (claude_home, data_path, day_key, fmt_ago, fmt_clock, fmt_money,
                      fmt_span, fmt_tokens, load_json, make_url_opener, parse_iso, save_json)
 
 USAGE_URL = "https://api.anthropic.com/api/oauth/usage"
 QUOTA_INTERVAL_S = 300      # 平时五分钟问一次
+RESET_DROP_PCT = 20         # 已用一下子掉这么多，就当窗口重置了
 DETAIL_INTERVAL_S = 900     # 状态栏一直在推时，也至少这么久问一次接口：分模型周额度、附加额度只有接口有
 QUOTA_MIN_GAP_S = 45        # 再急也不比这更勤，免得被限流
 STALE_SHOW_S = 30 * 60      # 超过半小时的旧额度不当成现在的数字显示
@@ -772,6 +773,13 @@ ERROR_KINDS = {
 LOGIN_HINT = "命令行版 Claude Code 没登录，拿不到额度。在终端里运行 claude auth login 登录一次就好"
 
 
+WINDOW_SOURCES = {"statusline": "命令行状态栏", "cli": "命令行 /usage", "api": "Anthropic 接口"}
+
+
+def _peak(a, b):
+    return b if a is None else a if b is None else max(a, b)
+
+
 class QuotaHistory:
     """额度走势：每次拿到新额度记一笔 [时间, 5 小时已用, 本周已用, 本周重置时间]，留 30 天，存 data/quota_history.json。"""
 
@@ -784,8 +792,13 @@ class QuotaHistory:
         self.points = [list(p) for p in raw if isinstance(p, list) and len(p) >= 4]
 
     def add(self, t, five, week, week_reset):
-        if self.points and t - self.points[-1][0] < self.GAP_S and self.points[-1][2] == week:
-            self.points[-1] = [t, five, week, week_reset]
+        """每 4 分钟最多一个点；同一格里只抬高、不改时间，否则推送一密，整段历史会并成最后一个点。"""
+        last = self.points[-1] if self.points else None
+        if last is not None and 0 <= t - last[0] < self.GAP_S and self._same_slot(last, five, week, week_reset):
+            merged = [last[0], _peak(last[1], five), _peak(last[2], week), week_reset]
+            if merged == last:
+                return
+            self.points[-1] = merged
         else:
             self.points.append([t, five, week, week_reset])
         self.points = [p for p in self.points if t - p[0] < self.KEEP_S]
@@ -793,6 +806,16 @@ class QuotaHistory:
             save_json(self.path, self.points)
         except Exception:
             pass
+
+    @staticmethod
+    def _same_slot(last, five, week, week_reset):
+        """周额度涨了或者窗口重置了就另起一个点；小幅回落多半是别的会话推来的旧数，不算。"""
+        if week is not None and (last[2] is None or week > last[2]):
+            return False
+        if any(a is not None and b is not None and a - b >= RESET_DROP_PCT
+               for a, b in ((last[1], five), (last[2], week))):
+            return False
+        return abs((last[3] or 0) - (week_reset or 0)) < 3600
 
     def daily(self, ndays=14, today=None):
         """最近几天每天的最高值：[[日期, 5 小时最高, 本周最高]]，没数据的天是 None。"""
@@ -817,9 +840,9 @@ class QuotaHistory:
         now = time.time() if now is None else now
         pts = [(t, w) for t, _f, w, r in self.points
                if w is not None and abs((r or 0) - (reset or 0)) < 3600 and now - t < 86400]
-        if len(pts) < 2 or used >= 100:
+        if not pts or used >= 100:
             return None
-        (t0, u0), (t1, u1) = pts[0], pts[-1]
+        (t0, u0), (t1, u1) = pts[0], (now, used)
         if t1 - t0 < 3600 or u1 <= u0:
             return None
         return (100.0 - used) / ((u1 - u0) / (t1 - t0))
@@ -1040,10 +1063,11 @@ class UsageHub(QObject):
         self.quota = None
         self.quota_error = ""
         self.error_kind = ""                 # login / expired / net / rate / server，界面按这个区分
-        self.history = deque(maxlen=240)     # (时间, 5 小时已用, 重置时间)，用来估速度
+        self.history = deque(maxlen=400)     # (时间, 5 小时已用, 重置时间)，用来估速度
         self.long_history = QuotaHistory()   # 30 天的额度走势
         self.local = {}
-        self._stop = False
+        self._stop = threading.Event()      # 每次 start 换一个新的，停掉的旧线程不会被重新放行
+        self._scan_lock = threading.Lock()  # 旧扫描线程还没收尾时，新线程等它
         self._recompute = True
         self._qwake = threading.Event()
         self._swake = threading.Event()
@@ -1068,23 +1092,26 @@ class UsageHub(QObject):
 
     def start(self):
         alive = [t for t in self._threads if t.is_alive()]
-        if alive and not self._stop:
+        if alive and not self._stop.is_set():
             self._threads = alive
             return
-        self._stop = False
+        self._stop = threading.Event()
         self._qdue = 0.0
         self._qwake.clear()
         self._swake.clear()
         self._threads = []
         for target in (self._scan_loop, self._quota_loop):
-            t = threading.Thread(target=target, daemon=True)
+            t = threading.Thread(target=target, args=(self._stop,), daemon=True)
             t.start()
             self._threads.append(t)
 
-    def stop(self):
-        self._stop = True
+    def stop(self, wait=True):
+        """wait=False 用在界面上切换开关：不等在途的请求，旧线程自己收尾。"""
+        self._stop.set()
         self._qwake.set()
         self._swake.set()
+        if not wait:
+            return
         for t in list(self._threads):
             if t.is_alive():
                 t.join(timeout=2)
@@ -1128,6 +1155,15 @@ class UsageHub(QObject):
             return "Anthropic（令牌来自" + claude_auth.SOURCE_LABELS.get(cred, cred) + "）"
         return "Anthropic"
 
+    def window_note(self, key, now=None):
+        """这个窗口的数字从哪儿来、多久前的，比如"命令行状态栏 · 刚刚"。"""
+        now = time.time() if now is None else now
+        w = self.window(key, now)
+        if not w:
+            return ""
+        src = WINDOW_SOURCES.get(w.get("src") or (self.quota or {}).get("source"), "Anthropic 接口")
+        return f"{src} · {fmt_ago(now - w['age'])}"
+
     def signin_note(self, now=None):
         """命令行 /usage 说登录快到期了，就给一句"快要重新登录"的提醒。"""
         return usage_cli.signin_note((self.quota or {}).get("signin_warning"), now)
@@ -1145,6 +1181,17 @@ class UsageHub(QObject):
             self._tasks.append([time.time() + TURN_DELAY_S, "turn", sid, path, seconds])
         self._swake.set()
 
+    def _note_five(self, t, used, reset):
+        """记 5 小时额度的走势。状态栏几秒推一次，没变化就隔 1 分钟记一笔，这样留得住一个多小时。"""
+        if self.history:
+            t0, u0, r0 = self.history[-1]
+            if abs((r0 or 0) - (reset or 0)) < 300:
+                if used == u0 and t - t0 < 60:
+                    return
+                if u0 - RESET_DROP_PCT < used < u0:     # 别的会话推来的旧数，窗口内用量不会回落
+                    return
+        self.history.append((t, used, reset))
+
     def update_from_statusline(self, rl):
         """命令行版状态栏带来的官方额度数字，比定时问接口更新，直接拿来用。"""
         now = time.time()
@@ -1160,6 +1207,7 @@ class UsageHub(QObject):
                 w = wins.setdefault(key, {"key": key, "label": WINDOW_LABELS[key]})
                 w["used"] = max(0.0, min(100.0, float(used)))
                 w["at"] = now
+                w["src"] = "statusline"
                 raw_reset = src.get("resets_at")
                 if raw_reset:
                     if isinstance(raw_reset, (int, float)):
@@ -1182,6 +1230,7 @@ class UsageHub(QObject):
             snap.setdefault("detail_at", before)
             for w in wins.values():
                 w.setdefault("at", before)        # 状态栏没带的窗口还是上次接口的数，别跟着变"刚刚"
+                w.setdefault("src", self.quota.get("source") if self.quota else "")
             snap["fetched_at"] = now
             snap["source"] = "statusline"
             self.quota_error = ""
@@ -1189,8 +1238,8 @@ class UsageHub(QObject):
             self._last_fetch = now
             five = wins.get("five_hour")
             if five:
-                self.history.append((now, five["used"], five.get("resets_at") or 0))
-            snap["history"] = [list(h) for h in list(self.history)[-60:]]
+                self._note_five(now, five["used"], five.get("resets_at") or 0)
+            snap["history"] = [list(h) for h in list(self.history)[-120:]]
             week = wins.get("seven_day")
             if five or week:
                 self.long_history.add(now, five["used"] if five else None,
@@ -1475,6 +1524,7 @@ class UsageHub(QObject):
             snap["detail_at"] = snap["fetched_at"]
             for w in snap["windows"]:
                 w["at"] = snap["fetched_at"]
+                w["src"] = snap.get("source") or "api"
             if statusline_fresher:
                 # 本次接口请求还在途期间，statusLine 已推来更新的官方实时额度：它推过的窗口不倒退也不插旧历史点，
                 # 其余窗口（分模型周额度等）用接口刚拿到的
@@ -1485,12 +1535,12 @@ class UsageHub(QObject):
                                          key=lambda w: order.index(w["key"]) if w["key"] in order else 99)
                 snap["fetched_at"] = old["fetched_at"]
                 snap["source"] = "statusline"
-                snap["history"] = [list(h) for h in list(self.history)[-60:]]
+                snap["history"] = [list(h) for h in list(self.history)[-120:]]
             else:
                 five = next((w for w in snap["windows"] if w["key"] == "five_hour"), None)
                 if five:
-                    self.history.append((snap["fetched_at"], five["used"], five.get("resets_at") or 0))
-                snap["history"] = [list(h) for h in list(self.history)[-60:]]
+                    self._note_five(snap["fetched_at"], five["used"], five.get("resets_at") or 0)
+                snap["history"] = [list(h) for h in list(self.history)[-120:]]
                 week = next((w for w in snap["windows"] if w["key"] == "seven_day"), None)
                 if five or week:
                     self.long_history.add(snap["fetched_at"], five["used"] if five else None,
@@ -1508,9 +1558,9 @@ class UsageHub(QObject):
             self._set_window_starts(snap)
             return self._next_due(snap), QUOTA_INTERVAL_S
 
-    def _quota_loop(self):
+    def _quota_loop(self, stop):
         backoff = QUOTA_INTERVAL_S
-        while not self._stop:
+        while not stop.is_set():
             self._qwake.clear()
             wait = self._qdue - time.time()
             if wait > 0:
@@ -1519,12 +1569,14 @@ class UsageHub(QObject):
             if not self.fetch_enabled:
                 self._qdue = time.time() + 30
                 continue
-            self._qdue, backoff = self._quota_once(backoff)
-            if not self._stop:
-                try:
-                    self.quota_changed.emit()
-                except RuntimeError:
-                    break
+            due, backoff = self._quota_once(backoff)
+            if stop.is_set():
+                break
+            self._qdue = due
+            try:
+                self.quota_changed.emit()
+            except RuntimeError:
+                break
 
     # ---------------- 后台：本机记录 ----------------
 
@@ -1548,7 +1600,7 @@ class UsageHub(QObject):
                 continue
             base = self.scanner.marks.get(sid)
             self.scanner.marks[sid] = cur
-            if base is not None and not self._stop:
+            if base is not None and not self._stop.is_set():
                 out = cur[2] - base[2] if len(base) > 2 else 0
                 try:
                     self.turn_cost.emit(sid, {"tokens": cur[0] - base[0], "cost": cur[1] - base[1],
@@ -1558,11 +1610,15 @@ class UsageHub(QObject):
                     pass
         return bool(due)
 
-    def _scan_loop(self):
+    def _scan_loop(self, stop):
+        with self._scan_lock:
+            self._scan_until(stop)
+
+    def _scan_until(self, stop):
         next_scan = 0.0
         last_save = time.time()
         dirty = False
-        while not self._stop:
+        while not stop.is_set():
             self._swake.clear()
             ran = False
             changed = False
@@ -1585,7 +1641,7 @@ class UsageHub(QObject):
                     self._learn()
                 except Exception:
                     pass
-                if not self._stop:
+                if not stop.is_set():
                     try:
                         self.local_changed.emit()
                     except RuntimeError:

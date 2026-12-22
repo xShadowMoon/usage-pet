@@ -2,7 +2,7 @@
 """接收本地 hooks、审批请求和遥控事件。
 
 Claude Code 的 hook 用 curl 打本地地址，这里收下来，转成 Qt 信号丢给主线程。
-只绑 127.0.0.1，外面的机器连不上。
+只绑 127.0.0.1，外面的机器连不上；网页发来的请求一律拒绝。
 
     POST /e/hook          hook 原样转过来的事件（新版 hook 都走这里）
     POST /e/<事件名>       老版本 hook 和命令行遥控用
@@ -44,6 +44,11 @@ _KNOWN_SESSIONS = set()
 
 # 只有带着 CLAUDE_PET_DEBUG=1 启动时才开调试接口，给自动测试用（点卡片按钮、截界面）
 DEBUG = os.environ.get("CLAUDE_PET_DEBUG") == "1"
+
+
+def _is_local_name(name):
+    """本机的几种写法。容器里的 Agent 用 host.docker.internal 访问宿主机，也算。"""
+    return (name or "").lower() in ("127.0.0.1", "localhost", "::1", "host.docker.internal")
 
 
 class EventBridge(QObject):
@@ -148,8 +153,23 @@ class _Handler(BaseHTTPRequestHandler):
         except (OSError, ValueError):
             return True
 
+    def _from_web_page(self):
+        """这个请求是不是网页发来的。hook 和命令行不带这些头；浏览器里随便一个网站都能往本机端口发请求。"""
+        host = self.headers.get("Host")
+        if host and not _is_local_name(urlparse("//" + host).hostname):
+            return True                 # 域名被改指到 127.0.0.1（DNS 重绑定）时，Host 还是人家的域名
+        origin = self.headers.get("Origin")
+        if origin and not _is_local_name(urlparse(origin).hostname):
+            return True
+        return (self.headers.get("Sec-Fetch-Site") or "").lower() in ("cross-site", "same-site") and not origin
+
     def _handle(self):
         path = urlparse(self.path).path
+
+        if self._from_web_page():
+            ledger.record("hook", src="server", ev="blocked", result="dropped", detail="web_origin")
+            self._reply({"ok": False, "error": "forbidden"}, 403)
+            return
 
         if path == "/ping":
             self._reply({"ok": True, "app": "claude-pet"})

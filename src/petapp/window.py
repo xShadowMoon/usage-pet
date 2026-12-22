@@ -742,16 +742,18 @@ class Pet(QWidget):
                 last_q[wkey] = (used, reset)
                 if prev_q is not None and wkey == 'five_hour':
                     pu, pr = prev_q
-                    if ((reset and pr and reset - pr > 1800) or pu - used >= 20) and pu >= 30 and not quiet:
+                    if ((reset and pr and reset - pr > 1800) or pu - used >= 20) and pu >= 30 and not quiet \
+                            and self._refill_alerts_on():
                         msg = "Codex 5 小时额度刷新啦，满血复活！"
                         self.play_once("cheer", msg, hold_ms=5500)
                         self.notify_external("额度恢复", msg, event="quota")
-                level = next((n for n in (100, 95, 80) if used >= n), 0)
+                level = quota_providers.alert_level(used, self.alert_low_pct("codex"))
                 key = (wkey, w.get('resets_at'))
                 previous = self._codex_marks.get(key)
                 self._codex_marks[key] = level
                 if previous is not None and level > previous and level:
-                    msg = f"Codex {w['label']}只剩 {max(0, 100-used):.0f}% 了"
+                    msg = (f"Codex {w['label']}额度用完了" if used >= 100
+                           else f"Codex {w['label']}只剩 {max(0, 100-used):.0f}% 了")
                     self.say(msg, 5500)
                     self.notify_external("额度提醒", msg, event="quota")
         self._update_tray(force_tip=True)
@@ -1112,8 +1114,28 @@ class Pet(QWidget):
         self.settings.setValue("proxy_url", normalized)
         return normalized
 
-    def set_alert_prefs(self, low_pct, refill_alerts):
+    def alert_low_pct(self, kind):
+        """剩多少时提醒：平台单独设过就用单独的，否则用通用的。0 = 不提醒。"""
+        for key in (f"quota_alert_low_pct_{kind}", "quota_alert_low_pct"):
+            try:
+                val = float(self.settings.value(key, -1))
+            except (TypeError, ValueError):
+                continue
+            if val >= 0:
+                return val
+        return quota_providers.DEFAULT_LOW_PCT
+
+    def _refill_alerts_on(self):
+        raw = self.settings.value("quota_refill_alerts", True)
+        return raw.lower() in ("1", "true", "yes") if isinstance(raw, str) else bool(raw)
+
+    def set_alert_prefs(self, low_pct, refill_alerts, per_kind=None):
+        """per_kind：{"claude": 15, "codex": -1}，-1 表示跟随通用。"""
         self.settings.setValue("quota_alert_low_pct", float(low_pct))
+        for kind, val in (per_kind or {}).items():
+            self.settings.setValue(f"quota_alert_low_pct_{kind}", float(val))
+        self._quota_marks.clear()           # 档位变了，重新记底，别把已经过了的档再念一遍
+        self._codex_marks.clear()
         self.settings.setValue("quota_refill_alerts", bool(refill_alerts))
         for p in self.providers.values():
             if hasattr(p, "apply_alert_settings"):
@@ -1534,11 +1556,11 @@ class Pet(QWidget):
         self.settings.setValue("ai_mode_on", want)
         if not want:
             try:
-                self.usage.stop()
+                self.usage.stop(wait=False)
             except Exception:
                 pass
             try:
-                self.codex.stop()
+                self.codex.stop(wait=False)
             except Exception:
                 pass
             for p in list(getattr(self, "providers", {}).values()):
@@ -2171,19 +2193,21 @@ class Pet(QWidget):
 
     def _check_quota_alerts(self, five, week):
         quiet = time.time() - self._started_at < 20      # 刚启动先记个底，别一上来就念叨
-        for key, win, steps in (("five_hour", five, (50, 80, 95, 100)), ("seven_day", week, (75, 90, 100))):
+        low = self.alert_low_pct("claude")
+        for key, win, early in (("five_hour", five, 50), ("seven_day", week, 75)):
             if win is None:
                 continue
             used = win["used"]
             reset = win.get("resets_at") or 0
             prev = self._last_quota.get(key)
             self._last_quota[key] = (used, reset)
-            level = sum(1 for t in steps if used >= t)
+            level = quota_providers.alert_level(used, low, early)
             if prev is not None:
                 pu, pr = prev
                 if (reset and pr and reset - pr > 1800) or pu - used >= 20:
                     self._quota_marks[key] = level          # 窗口刷新了
-                    if key == "five_hour" and pu >= 30 and not quiet and self.quota_alerts_on and not self.dnd:
+                    if key == "five_hour" and pu >= 30 and not quiet and self.quota_alerts_on and not self.dnd \
+                            and self._refill_alerts_on():
                         msg = "5 小时额度刷新啦，满血复活！"
                         self.play_once("cheer", msg)
                         self.notify_external("额度恢复", msg, event="quota")
@@ -2211,22 +2235,23 @@ class Pet(QWidget):
         reset = win.get("resets_at")
         now = time.time()
         when = fmt_clock(reset) if reset else "下次"
+        is_low = remain <= self.alert_low_pct("claude")
         if key == "five_hour":
             if used >= 100:
                 text, state = f"5 小时额度用完了，{fmt_span(reset - now) if reset else '等'}后恢复", "exhausted"
             elif used >= 95:
                 text, state = f"5 小时额度快见底了，只剩 {remain:.0f}%！", "alarmed"
-            elif used >= 80:
+            elif is_low:
                 text, state = f"5 小时额度只剩 {remain:.0f}% 了，{when} 重置", "alarmed"
                 eta = self.usage.predict("five_hour")
                 if eta and reset and eta < reset - now:
                     text += f"，照这速度 {fmt_span(eta)} 就用完"
             else:
-                text, state = f"5 小时额度用掉一半了，{when} 重置", "wave"
+                text, state = f"5 小时额度已经用了 {used:.0f}%，{when} 重置", "wave"
         else:
             if used >= 100:
                 text, state = f"本周额度用完了，{when} 恢复", "exhausted"
-            elif used >= 90:
+            elif is_low or used >= 95:
                 text, state = f"本周额度只剩 {remain:.0f}% 了，省着点用", "alarmed"
             else:
                 text, state = f"本周额度已经用了 {used:.0f}%，{when} 重置", "wave"

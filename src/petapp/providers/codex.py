@@ -21,17 +21,21 @@ class CodexProvider(Provider):
         if not getattr(mon, "enabled", True):
             return [], q.get("fetched_at"), "off", "Codex 没开"
         wins, old = [], False
+        waiting = []                    # 短窗口的位置要留着，不能让周额度的数字顶到主位上
         for key in ("five_hour", "seven_day"):
             w = mon.window(key)
             if not w:
                 continue
             if w.get("stale") or w.get("expired"):
-                old = True                                  # 过时或者过了重置时间的不显示
+                old = True                                  # 过时或者过了重置时间的不显示旧数字
+                if key == "five_hour":
+                    waiting.append({"key": key, "label": w.get("label") or key, "used": None, "pending": True,
+                                    "unit": "%", "detail": "已重置，等刷新" if w.get("expired") else "等刷新"})
                 continue
             wins.append({"key": key, "label": w.get("label") or key, "used": float(w["used"]),
                          "resets_at": w.get("resets_at"), "unit": "%"})
         if wins:
-            return wins, q.get("fetched_at"), "", ""
+            return waiting + wins, q.get("fetched_at"), "", ""
         err = mon.quota_error or ""
         if "登录" in err or "login" in err.lower():
             kind = "login"

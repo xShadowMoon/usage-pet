@@ -116,7 +116,7 @@ def short_win_value(win):
         return win_value_text(win)
     if win.get("used") is not None:
         return f"{max(0.0, 100.0 - float(win['used'])):.0f}%"
-    return "?"
+    return "…" if win.get("pending") else "?"
 
 
 def _pick_secondary_window(wins):
@@ -1854,7 +1854,7 @@ class QuotaStrip(QWidget):
         p.setFont(self._bold)
         p.setPen(QColor(*pal["ink"]))
         p.drawText(QRectF(x + w * 0.42, y, w * 0.58, 15), Qt.AlignRight | Qt.AlignVCenter, row["value"])
-        bar_rgb = BAD if row["level"] == "bad" else (WARN if row["level"] == "warn" else rgb)
+        bar_rgb = LEVEL_RGB["none"] if row["level"] == "none" else BAD if row["level"] == "bad" else (WARN if row["level"] == "warn" else rgb)
         self._bar(p, QRectF(x, y + 18, w, 5), row["frac"], row["level"], rgb_override=bar_rgb)
         sub = row["reset_short"] if self.prefs.countdown else ""
         if row["detail"]:
