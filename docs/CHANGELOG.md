@@ -22,6 +22,7 @@ All notable changes to **Usage Pet** (formerly Claude Pet) are documented in thi
 - **fix(updater)**: Updates without a SHA256 file are refused, and a failed update also restores `assets`, `tools` and top-level files.
 - **fix(updater)**: Claude Code hooks can no longer start the pet while an update is replacing files, which locked the program files and broke both the update and its rollback. A pet started from the same folder during the update is closed before files are overwritten. The auto-wake setting is left as it was.
 - **fix(updater)**: When GitHub cannot be reached, checking and downloading are retried twice, and the message says to check the network instead of showing the raw error.
+- **fix(panel)**: The accent color label and its custom button are no longer cut off when the window is at its narrowest.
 - **fix(panel)**: Quota cards no longer flash squashed for a moment when the numbers refresh. Toggling AI mode repeatedly no longer sends a quota request each time, and old provider signals are disconnected properly.
 
 ## v1.1.7 (2026-12-22)
