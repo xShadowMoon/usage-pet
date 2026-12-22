@@ -414,6 +414,16 @@ class UpdaterTests(TempCase):
         self.assertEqual(self.read(self.path("app", "_internal", "lib.txt")).lstrip("\ufeff"), "new")
         self.assertFalse(os.path.exists(flag))
         self.assertTrue(os.path.exists(self.path("app", "data", "no-autowake")), "用户自己关的自动叫醒不能动")
+        # 脚本最后拉起的假桌宠可能还没退完，等它放开文件，不然临时目录删不掉
+        deadline = time.time() + 15
+        while True:
+            try:
+                os.remove(self.path("app", "usage-pet.exe"))
+                break
+            except PermissionError:
+                if time.time() > deadline:
+                    raise
+                time.sleep(0.1)
 
     @unittest.skipUnless(IS_WIN, "钩子脚本只在 Windows 上跑")
     def test_hook_does_not_wake_the_pet_during_update(self):
