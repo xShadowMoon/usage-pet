@@ -25,7 +25,7 @@ import urllib.request
 
 from PySide6.QtCore import QObject, Signal
 
-from ..common import make_url_opener
+from ..common import fmt_span, make_url_opener
 
 # 拿不到数据的原因：界面上按这个显示灰色格子里的那句话
 REASONS = {
@@ -49,6 +49,7 @@ REASONS = {
 REGISTRY = {}          # 种类 -> 工厂函数 (ctx, conf) -> Provider
 RATE_BACKOFF_MAX_S = 1800
 DEFAULT_LOW_PCT = 20.0
+OLD_WINDOW_S = 20 * 60          # 数字比这更旧就显示成灰色，并写明是多久前的
 
 
 def register(kind):
@@ -104,7 +105,23 @@ def win_value_text(win):
         return fmt_amount(float(win["balance"]), win.get("unit"))
     if win.get("used") is not None:
         return f"剩 {max(0.0, 100.0 - float(win['used'])):.0f}%"
-    return "?"
+    return "待刷新" if win.get("pending") else "?"
+
+
+def alert_level(used, low_pct, early=None):
+    """已用到了哪一档提醒：返回越过的最高一档（已用百分比），没到返回 0。
+
+    档位：剩 low_pct、剩 5%、用完；early 是更早的一次"用了不少"，离低额档太近就不单独提醒。
+    low_pct 为 0 表示不提醒。
+    """
+    if low_pct <= 0:
+        return 0
+    steps = {100.0 - low_pct, 100.0}
+    if low_pct > 5:
+        steps.add(95.0)
+    if early is not None and 100.0 - low_pct - early >= 10:
+        steps.add(float(early))
+    return max((s for s in steps if used >= s), default=0)
 
 
 class QuotaAlertTracker:
@@ -197,7 +214,10 @@ class Provider(QObject):
         for w in wins:
             w.setdefault("label", "")
             w["frac"] = frac_of(w)
-            w["level"] = level_of(w["frac"])
+            old = (w.get("age") or 0) >= OLD_WINDOW_S
+            w["level"] = "none" if old else level_of(w["frac"])
+            if old and not w.get("detail"):
+                w["detail"] = fmt_span(w["age"]) + "前的数据"
         return {"id": self.pid, "name": self.name, "icon": self.icon, "kind": self.kind,
                 "panel": self.panel, "windows": wins, "fetched_at": fetched_at,
                 "age": (now - fetched_at) if fetched_at else None,

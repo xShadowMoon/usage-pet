@@ -31,6 +31,7 @@ ACTIVE_AGE = 24 * 3600
 QUOTA_REFRESH_SECONDS = 120
 QUOTA_RETRY_SECONDS = 60
 QUOTA_STALE_SECONDS = 360
+ACCOUNT_SOURCES = ('codex_account', 'codex_wsl')
 
 
 def codex_home():
@@ -54,6 +55,33 @@ def _path_key(value):
     return os.path.normcase(os.path.abspath(text))
 
 
+def _window_key(minutes):
+    """按时长归位：一天以内算短窗口，更长的算周额度。账户接口给的先后顺序不能当依据。"""
+    return 'five_hour' if minutes < 1440 else 'seven_day'
+
+
+def _window_label(minutes):
+    if minutes == 10080:
+        return '本周'
+    if minutes % 1440 == 0:
+        return f'{minutes // 1440} 天'
+    if minutes % 60 == 0:
+        return f'{minutes // 60} 小时'
+    return f'{minutes} 分钟'
+
+
+def _known_windows(quota):
+    """之前存下的窗口按时长重新归位（旧版本按先后顺序存过），撞在一起的留最新的。"""
+    out = {}
+    for w in (quota or {}).get('windows', []):
+        w = dict(w, fetched_at=w.get('fetched_at', quota.get('fetched_at', 0)))
+        if w.get('window_minutes'):
+            w['key'] = _window_key(w['window_minutes'])
+        if w['key'] not in out or w['fetched_at'] > out[w['key']]['fetched_at']:
+            out[w['key']] = w
+    return out
+
+
 def normalize_limits(raw, at, previous=None, source='codex_local'):
     if not isinstance(raw, dict):
         return None
@@ -67,10 +95,11 @@ def normalize_limits(raw, at, previous=None, source='codex_local'):
     if not isinstance(raw, dict) or (raw.get('limitId') or raw.get('limit_id') or 'codex') not in ('codex', 'default'):
         return None
     prior = previous or {}
-    windows = {w['key']: dict(w, fetched_at=w.get('fetched_at', prior.get('fetched_at', 0)))
-               for w in prior.get('windows', [])}
+    # 账户接口每次给全部窗口，没给的就是没有了；对话记录里的可能只有一部分，缺的沿用
+    windows = {} if source in ACCOUNT_SOURCES else _known_windows(prior)
+    fresh = set()
     changed = False
-    for field, default_key in (('primary', 'five_hour'), ('secondary', 'seven_day')):
+    for field in ('primary', 'secondary'):
         val = raw.get(field)
         if not isinstance(val, dict):
             continue
@@ -98,8 +127,11 @@ def normalize_limits(raw, at, previous=None, source='codex_local'):
                 continue
         except (ValueError, TypeError, OverflowError):
             continue
-        windows[default_key] = {'key': default_key, 'label': '5 小时' if minutes == 300 else
-                        ('本周' if minutes == 10080 else f'{minutes} 分钟'),
+        key = _window_key(minutes)
+        if key in fresh:                # 两个窗口落在同一档，后一个放到空着的那格
+            key = 'seven_day' if key == 'five_hour' else 'five_hour'
+        fresh.add(key)
+        windows[key] = {'key': key, 'label': _window_label(minutes),
                         'used': max(0., min(100., used)), 'resets_at': reset,
                         'window_minutes': minutes, 'fetched_at': at}
         changed = True
@@ -107,7 +139,7 @@ def normalize_limits(raw, at, previous=None, source='codex_local'):
         return None
     return {'fetched_at': at, 'source': source,
             'plan': raw.get('plan_type') or raw.get('planType') or prior.get('plan') or '',
-            'windows': list(windows.values()), 'credits': raw.get('credits') or prior.get('credits') or {}}
+            'windows': [windows[k] for k in ('five_hour', 'seven_day') if k in windows], 'credits': raw.get('credits') or prior.get('credits') or {}}
 
 
 def tool_description(name, raw):
@@ -401,6 +433,8 @@ class CodexMonitor(QObject):
         super().__init__()
         self.reader = CodexReader(root)
         self.quota = load_json(data_path('codex_quota.json'))
+        if isinstance(self.quota, dict):
+            self.quota['windows'] = list(_known_windows(self.quota).values())
         self.reader.quota = self.quota
         self.quota_error = ''
         self.local = {}
@@ -410,6 +444,8 @@ class CodexMonitor(QObject):
         self._wake = threading.Event()
         self._quota_wake = threading.Event()
         self._quota_lock = threading.Lock()
+        self._read_lock = threading.Lock()      # 旧读取线程还没收尾时，新线程等它
+        self._fetch_lock = threading.Lock()
         self._quota_thread = None
         self._quota_transport = None
         self.quota_refreshing = False
@@ -421,23 +457,23 @@ class CodexMonitor(QObject):
     def start(self):
         if self._thread is not None and self._thread.is_alive() and not self._stop.is_set():
             return
-        self._stop.clear()
+        self._stop = threading.Event()          # 换新的，停掉的旧线程不会被重新放行
         self._wake.clear()
         self._quota_wake.clear()
-        self._thread = threading.Thread(target=self._loop, daemon=True, name='codex-pet-reader')
+        self._thread = threading.Thread(target=self._loop, args=(self._stop,), daemon=True, name='codex-pet-reader')
         self._thread.start()
-        self._quota_thread = threading.Thread(target=self._quota_loop, daemon=True, name='codex-pet-quota')
+        self._quota_thread = threading.Thread(target=self._quota_loop, args=(self._stop,), daemon=True, name='codex-pet-quota')
         self._quota_thread.start()
 
-    def stop(self):
+    def stop(self, wait=True):
         self._stop.set()
         self._wake.set()
         self._quota_wake.set()
         if self._quota_transport:
-            self._quota_transport.close()
-        if self._thread and self._thread.is_alive():
+            self._quota_transport.close(async_wait=not wait)
+        if wait and self._thread and self._thread.is_alive():
             self._thread.join(timeout=2)
-        if self._quota_thread and self._quota_thread.is_alive():
+        if wait and self._quota_thread and self._quota_thread.is_alive():
             self._quota_thread.join(timeout=2)
         self._thread = None
         self._quota_thread = None
@@ -456,38 +492,43 @@ class CodexMonitor(QObject):
         with self._quota_lock:
             if self.quota and q['fetched_at'] <= self.quota['fetched_at']:
                 return
-            old = {w['key']: w for w in (self.quota or {}).get('windows', [])}
-            merged = dict(old)
+            old = _known_windows(self.quota)
+            merged = {} if q.get('source') in ACCOUNT_SOURCES else dict(old)
             for w in q['windows']:
                 k = w['key']
                 if k in old and old[k].get('fetched_at', self.quota['fetched_at']) > w.get('fetched_at', q['fetched_at']):
                     merged[k] = old[k]
                 else:
                     merged[k] = w
-            q = dict(q, windows=list(merged.values()))
+            q = dict(q, windows=[merged[k] for k in ('five_hour', 'seven_day') if k in merged])
             self.quota = q
             self.reader.quota = q
             save_json(data_path('codex_quota.json'), q)
         if not self._stop.is_set():
             self.quota_changed.emit()
 
-    def _fetch_quota(self):
+    def _fetch_quota(self, stop=None):
+        stop = self._stop if stop is None else stop
+        with self._fetch_lock:
+            return False if stop.is_set() else self._fetch_quota_locked(stop)
+
+    def _fetch_quota_locked(self, stop):
         from .codex_rpc import CodexTransport, find_wsl_codex
         self.quota_refreshing = True
-        if not self._stop.is_set():
+        if not stop.is_set():
             self.status_changed.emit()
         local_err = None
         try:
             transport = CodexTransport(lambda *_: None)
             self._quota_transport = transport
             try:
-                if self._stop.is_set():
+                if stop.is_set():
                     return False
                 raw = transport.read_rate_limits(str(Path.home()))
                 q = normalize_limits(raw, time.time(), source='codex_account', previous=self.quota)
                 if not q:
                     raise RuntimeError('账户没有返回 Codex 的窗口额度；请确认使用 ChatGPT 登录 Codex。')
-                if not self._stop.is_set():
+                if not stop.is_set():
                     self._accept_quota(q)
                     self.quota_error = ''
                     self.wsl_note = ''
@@ -499,7 +540,7 @@ class CodexMonitor(QObject):
                 self._quota_transport = None
 
             # Windows 端本机 Codex 查不到时，若 WSL 已运行且装有 Codex，自动兜底查询
-            if not self._stop.is_set():
+            if not stop.is_set():
                 wsl_target = find_wsl_codex()
                 if wsl_target:
                     wsl_transport = CodexTransport(lambda *_: None)
@@ -508,7 +549,7 @@ class CodexMonitor(QObject):
                         raw = wsl_transport.read_rate_limits(str(Path.home()), wsl_target=wsl_target)
                         q = normalize_limits(raw, time.time(), source='codex_wsl', previous=self.quota)
                         if q:
-                            if not self._stop.is_set():
+                            if not stop.is_set():
                                 self._accept_quota(q)
                                 self.quota_error = ''
                                 self.wsl_note = f'WSL ({wsl_target[0]})'
@@ -523,15 +564,15 @@ class CodexMonitor(QObject):
             return False
         finally:
             self.quota_refreshing = False
-            if not self._stop.is_set():
+            if not stop.is_set():
                 self.status_changed.emit()
 
-    def _quota_loop(self):
+    def _quota_loop(self, stop):
         delay, last_attempt = 0., 0.
-        while not self._stop.is_set():
+        while not stop.is_set():
             self._quota_wake.wait(delay)
             self._quota_wake.clear()
-            if self._stop.is_set():
+            if stop.is_set():
                 break
             if not self.enabled:
                 delay = QUOTA_REFRESH_SECONDS
@@ -542,13 +583,24 @@ class CodexMonitor(QObject):
                 delay = 5 - gap
                 continue
             last_attempt = time.monotonic()
-            ok = self._fetch_quota()
-            delay = QUOTA_REFRESH_SECONDS if ok else QUOTA_RETRY_SECONDS
+            ok = self._fetch_quota(stop)
+            delay = self._next_delay() if ok else QUOTA_RETRY_SECONDS
 
-    def _loop(self):
+    def _next_delay(self, now=None):
+        """平时 2 分钟一次；中间有窗口到点重置，就在重置后几秒去问。"""
+        now = time.time() if now is None else now
+        waits = [w['resets_at'] + 5 - now for w in (self.quota or {}).get('windows', [])
+                 if w.get('resets_at') and w['resets_at'] > now]
+        return max(5., min([QUOTA_REFRESH_SECONDS] + waits))
+
+    def _loop(self, stop):
+        with self._read_lock:
+            self._read_until(stop)
+
+    def _read_until(self, stop):
         first = True
         next_stats = 0.
-        while not self._stop.is_set():
+        while not stop.is_set():
             self._wake.clear()
             if self.enabled:
                 try:

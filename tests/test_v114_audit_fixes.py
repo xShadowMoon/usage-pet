@@ -337,7 +337,7 @@ class TestV114AuditFixes(unittest.TestCase):
             with mock.patch.object(sys, "stdin", fake_in), \
                  mock.patch.object(sys, "stdout", fake_out), \
                  mock.patch.object(sys, "argv", ["statusline"]), \
-                 mock.patch.object(statusline.urllib.request, "urlopen", side_effect=OSError("offline")):
+                 mock.patch.object(statusline.urllib.request, "build_opener", side_effect=OSError("offline")):
                 statusline.main()
 
     # 14. cli_entry routes `agent <name> <state>` to pet_cli, `agent --once` to agent

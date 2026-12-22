@@ -133,7 +133,10 @@ class WakeRefreshAndRecoveryTests(unittest.TestCase):
 
         class FakePet:
             on_codex_quota = Pet.on_codex_quota
+            alert_low_pct = Pet.alert_low_pct
+            _refill_alerts_on = Pet._refill_alerts_on
             def __init__(self):
+                self.settings = type("S", (), {"value": lambda _s, _k, default=None: default})()
                 self.codex = StubCodex()
                 self.codex_on = True
                 self.quota_alerts_on = True
