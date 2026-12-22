@@ -9,6 +9,7 @@
 - 电脑：CPU、内存、显卡、系统盘、电池、网速。
 """
 
+import datetime
 import os
 import sys
 import tempfile
@@ -18,7 +19,7 @@ import time
 from PySide6.QtCore import (QAbstractAnimation, QEasingCurve, QEvent, QObject, QPoint, QPointF, QRect, QRectF, QSize, Qt,
                             QTimer, QUrl, QVariantAnimation, Signal)
 from PySide6.QtGui import (QColor, QDesktopServices, QFont, QGuiApplication, QIcon, QLinearGradient, QPainter,
-                           QPainterPath, QPen, QPixmap)
+                           QPainterPath, QPen, QPixmap, QPolygonF)
 from PySide6.QtWidgets import (QAbstractItemView, QAbstractSpinBox, QButtonGroup, QCheckBox, QColorDialog, QComboBox,
                                QDoubleSpinBox, QFrame, QGraphicsDropShadowEffect, QGridLayout, QHBoxLayout,
                                QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu, QMessageBox,
@@ -961,6 +962,100 @@ class BarChart(QWidget):
             QToolTip.showText(e.globalPosition().toPoint(), self.tips[i], self)
 
 
+class DayTrack(QWidget):
+    """最近 24 小时一个额度窗口用了多少：一条折线，虚线是窗口重置的时刻。"""
+
+    GRID = (0, 50, 100)
+
+    def __init__(self, name, color=None):
+        super().__init__()
+        self.name = name
+        self.color = color              # None 就跟主题强调色
+        self.segments, self.resets = [], []
+        self.start, self.span = 0.0, 86400.0
+        self._hover = self._mouse_x = None
+        self.setMinimumHeight(104)
+        self.setMouseTracking(True)
+        self._font = QFont()
+        self._font.setFamilies(FONT_FAMILIES)
+        self._font.setPixelSize(10)
+
+    def set_data(self, segments, resets, now, span=86400.0):
+        self.segments, self.resets = segments, resets
+        self.start, self.span = now - span, span
+        self._hover = self.nearest(self._mouse_x)      # 每秒刷新时鼠标可能还停在上面
+        self.update()
+
+    def _plot(self):
+        return QRectF(30, 8, max(10, self.width() - 38), max(10, self.height() - 28))
+
+    def _pos(self, t, used):
+        r = self._plot()
+        return QPointF(r.x() + r.width() * (t - self.start) / self.span, r.bottom() - r.height() * used / 100.0)
+
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing, True)
+        p.setFont(self._font)
+        pal, r = palette(), self._plot()
+        for v in self.GRID:
+            y = self._pos(self.start, v).y()
+            p.setPen(QColor(*pal["grid_line"]))
+            p.drawLine(QPointF(r.x(), y), QPointF(r.right(), y))
+            p.setPen(QColor(*pal["muted"]))
+            p.drawText(QRectF(0, y - 7, 26, 14), Qt.AlignRight | Qt.AlignVCenter, f"{v}%")
+        first = datetime.datetime.fromtimestamp(self.start).replace(minute=0, second=0, microsecond=0)
+        for h in range(1, 26):
+            tick = first + datetime.timedelta(hours=h)
+            x = self._pos(tick.timestamp(), 0).x()
+            if tick.hour % 6 == 0 and r.x() + 12 <= x <= r.right() - 8:
+                p.drawText(QRectF(x - 24, r.bottom() + 4, 48, 14), Qt.AlignCenter, f"{tick.hour}:00")
+        p.setPen(QPen(QColor(*pal["muted"]), 1, Qt.DashLine))
+        for t in self.resets:
+            x = self._pos(t, 0).x()
+            p.drawLine(QPointF(x, r.top()), QPointF(x, r.bottom()))
+        color = QColor(*(self.color or pal["chart_hl"]))
+        for seg in self.segments:
+            pts = [self._pos(t, u) for t, u in seg]
+            if len(pts) == 1:
+                p.setPen(Qt.NoPen)
+                p.setBrush(color)
+                p.drawEllipse(pts[0], 2, 2)
+                continue
+            p.setBrush(Qt.NoBrush)
+            p.setPen(QPen(color, 2, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            p.drawPolyline(QPolygonF(pts))
+        if self._hover:
+            at = self._pos(*self._hover)
+            p.setPen(QPen(QColor(*pal["muted"]), 1))
+            p.drawLine(QPointF(at.x(), r.top()), QPointF(at.x(), r.bottom()))
+            p.setPen(Qt.NoPen)
+            p.setBrush(color)
+            p.drawEllipse(at, 4, 4)
+
+    def nearest(self, x):
+        """离鼠标最近的一个点，太远就没有。"""
+        if x is None:
+            return None
+        pts = [pt for seg in self.segments for pt in seg]
+        best = min(pts, key=lambda pt: abs(self._pos(*pt).x() - x), default=None)
+        return best if best and abs(self._pos(*best).x() - x) <= 24 else None
+
+    def mouseMoveEvent(self, e):
+        self._mouse_x = e.position().x()
+        self._hover = self.nearest(self._mouse_x)
+        if self._hover:
+            t, used = self._hover
+            QToolTip.showText(e.globalPosition().toPoint(), f"{fmt_clock(t)}   {self.name}已用 {used:.0f}%", self)
+        else:
+            QToolTip.hideText()
+        self.update()
+
+    def leaveEvent(self, _e):
+        self._hover = self._mouse_x = None
+        self.update()
+
+
 class Heatmap(QWidget):
     """一年的活跃热力图：一列一周，一格一天，颜色越深用得越多。"""
 
@@ -1155,6 +1250,19 @@ class QuotaPage(QWidget):
         b.addStretch(1)
 
         lay.addLayout(self.top_grid)
+
+        self.day_box, b = make_box()
+        b.addWidget(make_label("最近 24 小时已用额度", "h"))
+        self.day_tracks = {}
+        for idx, key, name, color in ((1, "five_hour", "5 小时", None), (2, "seven_day", "本周", WEEK)):
+            title = make_label(name, "sub")
+            track = DayTrack(name, color)
+            b.addWidget(title)
+            b.addWidget(track)
+            self.day_tracks[key] = (idx, title, track)
+        b.addWidget(make_label("虚线是额度重置的时刻；断开的地方是桌宠没开或没拿到数据。", "tiny", wrap=True))
+        lay.addWidget(self.day_box)
+        self.day_box.hide()
 
         self.trend_box, b = make_box()
         b.addWidget(make_label("14 天周额度峰值", "h"))
@@ -1368,6 +1476,7 @@ class QuotaPage(QWidget):
             set_role(self.week_pred, role)
 
         hist = getattr(hub, "long_history", None)
+        self._fill_day_tracks(hub, hist)
         days = hist.daily(14) if hist else []
         self.trend_box.setVisible(sum(1 for _, _, w in days if w is not None) >= 2)
         if days:
@@ -1409,6 +1518,22 @@ class QuotaPage(QWidget):
             self.mix_text.setText("   ".join(f"{name} {pct:.0f}%" for name, pct in mix))
         if self._wide:
             self._apply_grid_layout()
+
+    def _fill_day_tracks(self, hub, hist):
+        now = time.time()
+        shown = False
+        for key, (idx, title, track) in self.day_tracks.items():
+            segments, resets = hist.track(idx, now) if hist else ([], [])
+            has = sum(len(s) for s in segments) >= 2
+            title.setVisible(has)
+            track.setVisible(has)
+            shown = shown or has
+            win = hub.window(key)
+            if has and win and not win.get("after_reset") and win["used"] >= segments[-1][-1][1] \
+                    and now - win["age"] - segments[-1][-1][0] < 1800:
+                segments[-1].append((now - win["age"], win["used"]))    # 接到现在的数字，图和大字对得上
+            track.set_data(segments, resets, now)
+        self.day_box.setVisible(shown)
 
     def _fill_others(self, wins):
         keys = tuple(w["key"] for w in wins)
@@ -1619,7 +1744,7 @@ class StatsPage(QWidget):
         self.local_text.setText("，".join(parts))
         if not ready:
             return
-        key = (snap.get("at"), self.range, self.pet.privacy)
+        key = (snap.get("at"), self.range, self.pet.privacy, getattr(self.hub, "price_status", ""))
         if key == self._key:
             return
         self._key = key
@@ -1742,6 +1867,7 @@ class StatsPage(QWidget):
         self.price_lay.addWidget(make_label("价格表（每百万 token，美元：输入 / 输出 / 缓存读）", "h"))
         if not rows:
             self.price_lay.addWidget(make_label("还没读到任何模型", "sub"))
+            self._add_price_update_row()
             return
         for key, pretty, price, custom in rows[:12]:
             row = QHBoxLayout()
@@ -1755,7 +1881,31 @@ class StatsPage(QWidget):
             btn.clicked.connect(lambda _=False, k=key, p=pretty, pr=price: self.edit_price(k, p, pr))
             row.addWidget(btn)
             self.price_lay.addLayout(row)
+        self._add_price_update_row()
         self.price_lay.addWidget(make_label("改了只影响以后的回复，之前算过的不重算。", "tiny", wrap=True))
+
+    def _add_price_update_row(self):
+        from . import price_feed
+        if not hasattr(self.hub, "update_prices"):
+            return
+        at = price_feed.load_online()[1]
+        note = self.hub.price_status or (f"官方价格 · {fmt_ago(at)}更新" if at else "现在用的是程序自带的价格")
+        row = QHBoxLayout()
+        row.addWidget(make_label(note, "tiny", wrap=True), 1)
+        btn = QPushButton("在线更新")
+        btn.setObjectName("smallBtn")
+        btn.setCursor(Qt.PointingHandCursor)
+        btn.setToolTip("从 Anthropic 官方定价页读最新的 Claude 价格，你手动改过的不动")
+        btn.setEnabled(not self.hub.price_busy)
+        btn.clicked.connect(self.hub.update_prices)
+        row.addWidget(btn)
+        self.price_lay.addLayout(row)
+        st = getattr(self.pet, "settings", None)
+        if st is not None:
+            auto = QCheckBox("每周自动更新价格")
+            auto.setChecked(st.value("auto_price_update", False, type=bool))
+            auto.toggled.connect(lambda on: st.setValue("auto_price_update", bool(on)))
+            self.price_lay.addWidget(auto)
 
     def edit_price(self, key, pretty, price):
         cur = " ".join(f"{x:g}" for x in (price or [])[:3])
@@ -4507,6 +4657,7 @@ class SettingsPage(QWidget):
         ("pet",      "🐾 行为与动作", "🐾 行为"),
         ("strip",    "📊 顶部余额栏", "📊 顶栏"),
         ("ai",       "🤖 AI 与审批",  "🤖 AI"),
+        ("health",   "🩺 连接健康",   "🩺 连接"),
         ("alerts",   "🔔 提醒与热键", "🔔 提醒"),
         ("system",   "💾 备份与更新", "💾 系统"),
         ("news",     "✨ 新功能",     "✨ 新功能"),
@@ -4618,6 +4769,7 @@ class SettingsPage(QWidget):
         self._build_pet_section()
         self._build_strip_section()
         self._build_ai_section()
+        self._build_health_section()
         self._build_alerts_section()
         self._build_system_section()
         self._build_news_section()
@@ -5168,6 +5320,77 @@ class SettingsPage(QWidget):
         lay.addWidget(self.advanced_box)
         lay.addStretch(1)
 
+    # ---- 连接健康 ----
+    def _build_health_section(self):
+        lay = self._add_section_page("health")
+        box, b = make_box()
+        head = QHBoxLayout()
+        self.health_title = make_label("连接健康", "h")
+        head.addWidget(self.health_title, 1)
+        self.health_fix_btn = self._btn("🔧 一键修复", self._on_health_fix_all)
+        self.health_fix_btn.setToolTip("重新查询没更新的来源，把接入脚本改到现在的位置和端口")
+        head.addWidget(self.health_fix_btn)
+        b.addLayout(head)
+        self.health_msg = make_label("", "tiny", wrap=True)
+        self.health_msg.hide()
+        b.addWidget(self.health_msg)
+        self.health_rows_lay = QVBoxLayout()
+        self.health_rows_lay.setSpacing(8)
+        b.addLayout(self.health_rows_lay)
+        lay.addWidget(box)
+        lay.addStretch(1)
+        self._health_rows = []
+        self._health_sig = None
+
+    def _refresh_health(self):
+        from . import health
+        now = time.time()
+        try:
+            rows = health.collect(self.pet, now)
+        except AttributeError:          # 界面单独打开、没有完整桌宠时
+            rows = []
+        self._health_rows = rows
+        sig = [(r["id"], r["level"], r["text"], r["fix"], fmt_ago(r["at"]) if r["at"] else "") for r in rows]
+        if sig == self._health_sig:
+            return
+        self._health_sig = sig
+        broken = sum(r["level"] in ("warn", "bad") for r in rows)
+        self._set_text(self.health_title, f"连接健康 · {broken} 项要留意" if broken else "连接健康 · 都正常")
+        clear_layout(self.health_rows_lay)
+        icons = {"good": "🟢", "warn": "🟡", "bad": "🔴", "off": "⚪"}
+        for r in rows:
+            row = QHBoxLayout()
+            row.setSpacing(6)
+            col = QVBoxLayout()
+            col.setSpacing(1)
+            col.addWidget(make_label(f"{icons[r['level']]} {r['name']}", "sub"))
+            note = r["text"] + (f" · 最近成功 {fmt_ago(r['at'])}" if r["at"] else "")
+            col.addWidget(make_label(note, "warn" if r["level"] == "bad" else "tiny", wrap=True))
+            row.addLayout(col, 1)
+            if r["fix"]:
+                row.addWidget(self._btn(r["fix"], lambda rid=r["id"], fix=r["fix"]: self._on_health_fix(rid, fix)))
+            self.health_rows_lay.addLayout(row)
+        self.content_scroll.sync_width()
+
+    def _show_health_msg(self, text):
+        self.health_msg.setText(text)
+        self.health_msg.setVisible(bool(text))
+        self._health_sig = None
+        self._refresh_health()
+
+    def _on_health_fix(self, rid, label):
+        from . import health
+        if label == "重启桌宠":
+            self._call("restart_app")
+        elif label == "去配置":
+            self._call("open_provider_page", "providers", rid[len("provider:"):])
+        else:
+            self._show_health_msg(health.fix(self.pet, rid)[1])
+
+    def _on_health_fix_all(self):
+        from . import health
+        self._show_health_msg(health.fix_all(self.pet, self._health_rows))
+
     # ---- 分区 5：提醒与热键 ----
     def _build_alerts_section(self):
         lay = self._add_section_page("alerts")
@@ -5511,12 +5734,13 @@ class SettingsPage(QWidget):
             "skin_grid": getattr(self, "skin_cb", None),
             "strip_order": getattr(self, "strip_order_list", None),
             "webhook": getattr(self, "chk_webhook", None),
+            "health_fix": getattr(self, "health_fix_btn", None),
         }
 
     def jump_to_setting(self, section_key, target_key=""):
         """从「新功能」条目直达对应设置分区，滚动定位并闪烁高亮目标开关。"""
         ai_on = bool(getattr(self.pet, "ai_mode_on", True))
-        if not ai_on and section_key in ("strip", "ai"):
+        if not ai_on and section_key in ("strip", "ai", "health"):
             section_key = "wellness"
             target_key = "ai_mode"
         self.select_section(section_key)
@@ -5569,6 +5793,8 @@ class SettingsPage(QWidget):
             b.setChecked(k == key)
         for k, b in self._side_btns.items():
             b.setChecked(k == key)
+        if key == "health":
+            self._refresh_health()
         if key == "news":
             self._call("mark_whats_new_seen")
             self._sync_news_badge(False)
@@ -5972,6 +6198,8 @@ class SettingsPage(QWidget):
         anim = getattr(pet, "anim", None)
         strip = getattr(pet, "strip", None)
         w = getattr(pet, "wellness", None)
+        if self._current_section == "health":
+            self._refresh_health()
         sp = strip.prefs if strip is not None else None
         wp = w.prefs if w is not None else None
         avail = getattr(pet, "_available_update", None)
@@ -6126,14 +6354,14 @@ class SettingsPage(QWidget):
         self._set_checked(self.ai_mode_pure_btn, not ai_on)
         if getattr(self, "_ai_nav_vis", None) != ai_on:
             self._ai_nav_vis = ai_on
-            for k in ("strip", "ai"):
+            for k in ("strip", "ai", "health"):
                 if k in self._pill_btns:
                     self._pill_btns[k].setVisible(ai_on)
                 if k in self._side_btns:
                     self._side_btns[k].setVisible(ai_on)
             if hasattr(self, "sync_nav_btn"):
                 self.sync_nav_btn.setVisible(ai_on)
-        if not ai_on and self._current_section in ("strip", "ai"):
+        if not ai_on and self._current_section in ("strip", "ai", "health"):
             self.select_section("wellness")
 
         w = getattr(pet, "wellness", None)
@@ -6527,6 +6755,8 @@ class UsagePanel(QWidget):
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.refresh)
         hub.quota_changed.connect(self._on_data)
+        if hasattr(hub, "prices_changed"):
+            hub.prices_changed.connect(self._on_data)
         hub.local_changed.connect(self._on_data)
         hub.remote_changed.connect(self._on_data)
         pet.codex.quota_changed.connect(self._on_data)
