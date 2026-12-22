@@ -19,7 +19,7 @@ import datetime
 import json
 import time
 
-from PySide6.QtCore import QPoint, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import (QAction, QColor, QFont, QFontMetrics, QLinearGradient,
                            QPainter, QPainterPath, QPen)
 from PySide6.QtWidgets import QApplication, QMenu, QWidget
@@ -1027,7 +1027,7 @@ class QuotaStrip(QWidget):
         self._menu_open = True
         menu = None
         try:
-            cell = self.cell_at(event.position())
+            cell = self.cell_at(QPointF(event.pos()))      # QContextMenuEvent 没有 position()
             menu = self.build_menu(cell=cell)
             from .common import style_menu
             style_menu(menu)
@@ -1036,7 +1036,7 @@ class QuotaStrip(QWidget):
             self._menu_open = False
             if menu is not None:
                 menu.deleteLater()
-            if self._expanded and not self.frameGeometry().contains(QCursor.pos()):
+            if self.expanded and not self.frameGeometry().contains(QCursor.pos()):
                 self._collapse_timer.start(250)
 
     def ordered_active_providers(self):
@@ -1276,6 +1276,16 @@ class QuotaStrip(QWidget):
         if hidden != self._fs_hidden:
             self._fs_hidden = hidden
         self.apply_visibility()
+        self._keep_on_top()
+
+    def _keep_on_top(self):
+        """系统偶尔会把置顶窗口降级，条就沉到普通窗口下面；定时检查，沉了才提回来，不抢焦点。"""
+        if not self.isVisible() or self._menu_open:
+            return
+        try:
+            winutil.ensure_topmost(int(self.winId()))
+        except Exception:
+            pass
 
     # ---------------- 绘制工具 ----------------
 

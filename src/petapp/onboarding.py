@@ -544,14 +544,12 @@ class WelcomeDialog(QDialog):
                 fn = getattr(pet, "install_gemini_cli_hooks", None)
                 if callable(fn):
                     ok, _ = fn()
-                    if ok:
-                        notes.append("Gemini CLI 已接入")
+                    notes.append("Gemini CLI 已接入" if ok else "Gemini CLI 没接上，去设置里看原因")
             if self.chk_cursor.isEnabled() and self.chk_cursor.isChecked():
                 fn = getattr(pet, "install_cursor_hooks", None)
                 if callable(fn):
                     ok, _ = fn()
-                    if ok:
-                        notes.append("Cursor 已接入")
+                    notes.append("Cursor 已接入" if ok else "Cursor 没接上，去设置里看原因")
 
             # 5. 桌面展示形态
             strip = getattr(pet, "strip", None)

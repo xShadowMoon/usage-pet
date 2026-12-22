@@ -33,6 +33,7 @@ from .common import (claude_home, data_path, day_key, fmt_clock, fmt_money,
 
 USAGE_URL = "https://api.anthropic.com/api/oauth/usage"
 QUOTA_INTERVAL_S = 300      # 平时五分钟问一次
+DETAIL_INTERVAL_S = 900     # 状态栏一直在推时，也至少这么久问一次接口：分模型周额度、附加额度只有接口有
 QUOTA_MIN_GAP_S = 45        # 再急也不比这更勤，免得被限流
 STALE_SHOW_S = 30 * 60      # 超过半小时的旧额度不当成现在的数字显示
 RATE_BACKOFF_MAX_S = 1800
@@ -51,10 +52,13 @@ CACHE_VERSION = 1
 # ---------------------------------------------------------------------------
 
 PRICES = {
+    "claude-fable-5-2": (8, 40, 0.20),
+    "claude-mythos-5-2": (8, 40, 0.20),
     "claude-fable-5-1": (10, 50, 0.25),
     "claude-mythos-5-1": (10, 50, 0.25),
     "claude-fable-5": (10, 50, 1.0),
     "claude-mythos-5": (10, 50, 1.0),
+    "claude-opus-5-6": (4, 20, 0.20),
     "claude-opus-5-5": (4, 20, 0.20),
     "claude-opus-5": (5, 25, 0.50),
     "claude-opus-4-8": (5, 25, 0.50),
@@ -63,7 +67,8 @@ PRICES = {
     "claude-opus-4-5": (5, 25, 0.50),
     "claude-opus-4-1": (15, 75, 1.50),
     "claude-opus-4": (15, 75, 1.50),
-    "claude-sonnet-5-5": (2, 10, 0.20),
+    "claude-sonnet-5-6": (2, 10, 0.10),
+    "claude-sonnet-5-5": (2, 10, 0.10),
     "claude-sonnet-5": (2, 10, 0.20),
     "claude-sonnet-4-6": (3, 15, 0.30),
     "claude-sonnet-4-5": (3, 15, 0.30),
@@ -1043,6 +1048,7 @@ class UsageHub(QObject):
         self._qwake = threading.Event()
         self._swake = threading.Event()
         self._qdue = 0.0
+        self._last_poll = time.time()       # 上次真正去问接口的时间，状态栏推送不算
         self._last_fetch = 0.0
         self._tasks = []
         self._tlock = threading.Lock()
@@ -1153,6 +1159,7 @@ class UsageHub(QObject):
                     continue
                 w = wins.setdefault(key, {"key": key, "label": WINDOW_LABELS[key]})
                 w["used"] = max(0.0, min(100.0, float(used)))
+                w["at"] = now
                 raw_reset = src.get("resets_at")
                 if raw_reset:
                     if isinstance(raw_reset, (int, float)):
@@ -1171,6 +1178,10 @@ class UsageHub(QObject):
                 return
             order = list(WINDOW_LABELS)
             snap["windows"] = sorted(wins.values(), key=lambda w: order.index(w["key"]) if w["key"] in order else 99)
+            before = snap.get("fetched_at") or 0
+            snap.setdefault("detail_at", before)
+            for w in wins.values():
+                w.setdefault("at", before)        # 状态栏没带的窗口还是上次接口的数，别跟着变"刚刚"
             snap["fetched_at"] = now
             snap["source"] = "statusline"
             self.quota_error = ""
@@ -1186,7 +1197,8 @@ class UsageHub(QObject):
                                       week["used"] if week else None, (week or {}).get("resets_at") or 0)
             self.quota = snap
             save_json(data_path("quota.json"), snap)
-            self._qdue = max(self._qdue, self._next_due(snap, now=now))
+            # 主额度刚更新过，接口可以晚点问，但不能被连续推送无限推迟
+            self._qdue = max(self._qdue, min(self._next_due(snap, now=now), self._last_poll + DETAIL_INTERVAL_S))
             self._set_window_starts(snap)
         self.quota_changed.emit()
 
@@ -1229,11 +1241,11 @@ class UsageHub(QObject):
         - 过了重置时间：已用归零，after_reset=True（界面显示"已重置，等刷新"）。
         """
         now = time.time() if now is None else now
-        age = self.quota_age(now)
-        if age >= STALE_SHOW_S:
-            return None
         for w in (self.quota or {}).get("windows", []):
             if w.get("key") == key:
+                age = max(0.0, now - w["at"]) if w.get("at") else self.quota_age(now)
+                if age >= STALE_SHOW_S:
+                    return None
                 out = dict(w)
                 out["age"] = age
                 reset = out.get("resets_at")
@@ -1259,6 +1271,13 @@ class UsageHub(QObject):
             return float("inf")
         now = time.time() if now is None else now
         return max(0.0, now - (self.quota.get("fetched_at") or 0))
+
+    def detail_age(self, now=None):
+        """附加额度、分模型占比这些只有接口才给的数据有多旧。"""
+        if not self.quota:
+            return float("inf")
+        now = time.time() if now is None else now
+        return max(0.0, now - (self.quota.get("detail_at") or self.quota.get("fetched_at") or 0))
 
     def age_text(self, now=None):
         """"X 分钟前的数据"；刚拿到的返回空字符串。"""
@@ -1425,6 +1444,7 @@ class UsageHub(QObject):
         """问一次，更新状态，返回 (下次问的时间, 新的限流退避秒数)。方便单独测。"""
         now = time.time()
         self._last_fetch = now
+        self._last_poll = now
         try:
             snap = self.fetcher.fetch()
         except QuotaError as err:
@@ -1452,9 +1472,17 @@ class UsageHub(QObject):
             self.error_kind = ""
             old = self.quota or {}
             statusline_fresher = old.get("source") == "statusline" and (old.get("fetched_at") or 0) >= now
+            snap["detail_at"] = snap["fetched_at"]
+            for w in snap["windows"]:
+                w["at"] = snap["fetched_at"]
             if statusline_fresher:
-                # 本次接口请求还在途期间，statusLine 已推来更新的官方实时额度，保留更新的窗口读数不倒退也不插旧历史点
-                snap["windows"] = old.get("windows") or snap["windows"]
+                # 本次接口请求还在途期间，statusLine 已推来更新的官方实时额度：它推过的窗口不倒退也不插旧历史点，
+                # 其余窗口（分模型周额度等）用接口刚拿到的
+                pushed = {w["key"]: w for w in old.get("windows") or [] if (w.get("at") or 0) >= now}
+                rest = [w for w in snap["windows"] if w["key"] not in pushed]
+                order = list(WINDOW_LABELS)
+                snap["windows"] = sorted([*pushed.values(), *rest],
+                                         key=lambda w: order.index(w["key"]) if w["key"] in order else 99)
                 snap["fetched_at"] = old["fetched_at"]
                 snap["source"] = "statusline"
                 snap["history"] = [list(h) for h in list(self.history)[-60:]]
@@ -1474,6 +1502,7 @@ class UsageHub(QObject):
                 for k in ("money", "extra", "breakdown", "plan"):
                     if not snap.get(k) and old.get(k):
                         snap[k] = old.get(k)
+                        snap["detail_at"] = old.get("detail_at") or old.get("fetched_at") or 0
             self.quota = snap
             save_json(data_path("quota.json"), snap)
             self._set_window_starts(snap)

@@ -258,9 +258,17 @@ def gemini_settings_path(home_dir=None):
     return os.path.join(base, ".gemini", "settings.json")
 
 
+def _load_json_bom(path):
+    try:
+        with open(path, "r", encoding="utf-8-sig") as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return {}
+
+
 def gemini_hooks_status(home_dir=None):
     path = gemini_settings_path(home_dir)
-    data = load_json(path, {})
+    data = _load_json_bom(path)
     if not isinstance(data, dict):
         return {"installed": False, "path": path, "cli_found": bool(shutil.which("gemini"))}
     hooks = data.get("hooks") or {}
@@ -269,6 +277,34 @@ def gemini_hooks_status(home_dir=None):
         raw_txt = json.dumps(hooks, ensure_ascii=False)
         installed = _GEMINI_MARKER in raw_txt and "/agent/event" in raw_txt
     return {"installed": installed, "path": path, "cli_found": os.path.isdir(os.path.dirname(path)) or bool(shutil.which("gemini"))}
+
+
+def _read_agent_config(path):
+    """读别的工具的配置，准备改完写回去。读不懂就抛 ValueError，绝不能当成空配置覆盖掉。"""
+    if not os.path.exists(path):
+        return {}
+    try:
+        with open(path, "r", encoding="utf-8-sig") as fh:      # 记事本等会在开头加 BOM
+            text = fh.read()
+        data = json.loads(text) if text.strip() else {}
+    except (OSError, ValueError) as err:
+        raise ValueError(f"读不懂 {path}（可能带注释或格式有误），为免弄丢你的设置，没有改动它") from err
+    if not isinstance(data, dict) or not isinstance(data.get("hooks", {}), dict) \
+            or any(not isinstance(v, list) for v in data.get("hooks", {}).values()):
+        raise ValueError(f"{path} 的结构和预期不一样，为免弄丢你的设置，没有改动它")
+    return data
+
+
+def _write_agent_config(path, data):
+    """写回别的工具的配置：内容没变就不写，要写就先把原文件备份成 .usage-pet.bak。"""
+    try:
+        if os.path.exists(path):
+            if _read_agent_config(path) == data:
+                return True, ""
+            shutil.copy2(path, path + ".usage-pet.bak")
+    except (OSError, ValueError) as err:
+        return False, str(err)
+    return _write_json_checked(path, data)
 
 
 def _write_json_checked(path, data):
@@ -294,13 +330,11 @@ def install_gemini_hooks(port=47828, home_dir=None):
     """把 Gemini CLI 生命周期钩子安全合并到 ~/.gemini/settings.json，不覆盖用户原有配置。"""
     import sys
     path = gemini_settings_path(home_dir)
-    data = load_json(path, {})
-    if not isinstance(data, dict):
-        data = {}
+    try:
+        data = _read_agent_config(path)
+    except ValueError as err:
+        return False, str(err)
     hooks = data.setdefault("hooks", {})
-    if not isinstance(hooks, dict):
-        hooks = {}
-        data["hooks"] = hooks
 
     url = f"http://127.0.0.1:{int(port or 47828)}/agent/event"
     mapping = (
@@ -311,9 +345,7 @@ def install_gemini_hooks(port=47828, home_dir=None):
     )
     silence = ">nul 2>&1 || exit /b 0" if sys.platform.startswith("win") else ">/dev/null 2>&1 || true"
     for event_name, state in mapping:
-        entries = hooks.get(event_name)
-        if not isinstance(entries, list):
-            entries = []
+        entries = hooks.get(event_name) or []
         # 清理旧的 claude-pet 项再写入最新端口
         entries = [e for e in entries if _GEMINI_MARKER not in json.dumps(e, ensure_ascii=False)]
         cmd = (
@@ -327,7 +359,7 @@ def install_gemini_hooks(port=47828, home_dir=None):
         })
         hooks[event_name] = entries
 
-    ok, err = _write_json_checked(path, data)
+    ok, err = _write_agent_config(path, data)
     return (True, path) if ok else (False, err)
 
 
@@ -335,9 +367,10 @@ def uninstall_gemini_hooks(home_dir=None):
     path = gemini_settings_path(home_dir)
     if not os.path.isfile(path):
         return True, path
-    data = load_json(path, {})
-    if not isinstance(data, dict):
-        return True, path
+    try:
+        data = _read_agent_config(path)
+    except ValueError as err:
+        return False, str(err)
     hooks = data.get("hooks")
     if isinstance(hooks, dict):
         for k in list(hooks):
@@ -347,7 +380,7 @@ def uninstall_gemini_hooks(home_dir=None):
                     hooks[k] = cleaned
                 else:
                     del hooks[k]
-        ok, err = _write_json_checked(path, data)
+        ok, err = _write_agent_config(path, data)
         if not ok:
             return False, err
     return True, path
@@ -604,7 +637,7 @@ def cursor_hooks_path(home_dir=None):
 
 def cursor_hooks_status(home_dir=None):
     path = cursor_hooks_path(home_dir)
-    data = load_json(path, {})
+    data = _load_json_bom(path)
     if not isinstance(data, dict):
         return {"installed": False, "path": path}
     hooks = data.get("hooks") or {}
@@ -619,14 +652,12 @@ def install_cursor_hooks(port=47828, home_dir=None):
     """把 Cursor 生命周期钩子安全合并到 ~/.cursor/hooks.json，不覆盖用户原有配置。"""
     import sys
     path = cursor_hooks_path(home_dir)
-    data = load_json(path, {})
-    if not isinstance(data, dict):
-        data = {}
+    try:
+        data = _read_agent_config(path)
+    except ValueError as err:
+        return False, str(err)
     data.setdefault("version", 1)
     hooks = data.setdefault("hooks", {})
-    if not isinstance(hooks, dict):
-        hooks = {}
-        data["hooks"] = hooks
 
     url = f"http://127.0.0.1:{int(port or 47828)}/agent/event"
     silence = ">nul 2>&1 || exit /b 0" if sys.platform.startswith("win") else ">/dev/null 2>&1 || true"
@@ -636,9 +667,7 @@ def install_cursor_hooks(port=47828, home_dir=None):
         ("stop",               "done"),
     )
     for event_name, state in mapping:
-        entries = hooks.get(event_name)
-        if not isinstance(entries, list):
-            entries = []
+        entries = hooks.get(event_name) or []
         entries = [e for e in entries if _GEMINI_MARKER not in json.dumps(e, ensure_ascii=False)]
         cmd = (
             f'curl -sS -m 1 --noproxy 127.0.0.1 -X POST "{url}" '
@@ -648,7 +677,7 @@ def install_cursor_hooks(port=47828, home_dir=None):
         entries.append({"command": cmd})
         hooks[event_name] = entries
 
-    ok, err = _write_json_checked(path, data)
+    ok, err = _write_agent_config(path, data)
     return (True, path) if ok else (False, err)
 
 
@@ -656,9 +685,10 @@ def uninstall_cursor_hooks(home_dir=None):
     path = cursor_hooks_path(home_dir)
     if not os.path.isfile(path):
         return True, path
-    data = load_json(path, {})
-    if not isinstance(data, dict):
-        return True, path
+    try:
+        data = _read_agent_config(path)
+    except ValueError as err:
+        return False, str(err)
     hooks = data.get("hooks")
     if isinstance(hooks, dict):
         for k in list(hooks):
@@ -668,7 +698,9 @@ def uninstall_cursor_hooks(home_dir=None):
                     hooks[k] = cleaned
                 else:
                     del hooks[k]
-        save_json(path, data)
+        ok, err = _write_agent_config(path, data)
+        if not ok:
+            return False, err
     return True, path
 
 

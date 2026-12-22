@@ -629,6 +629,9 @@ def _sync_parent_scroll(widget):
         p = p.parentWidget()
 
 
+DETAIL_AGE_NOTE_S = 20 * 60      # 分模型限额、钱包比这更旧就写明是多久前的
+
+
 class CollapsibleBox(QFrame):
     """可折叠分组卡片：标题行点一下展开/收起，右侧可放快捷控件（如预设选择框）。"""
 
@@ -1387,6 +1390,9 @@ class QuotaPage(QWidget):
         else:
             s = "额外用量：已关"
         lines.append(s)
+        detail_age = hub.detail_age()
+        if q and detail_age >= DETAIL_AGE_NOTE_S:
+            lines.append(f"（{fmt_span(detail_age)}前的数据）")
         self.money_text.setText("\n".join(lines))
 
         mix = q.get("breakdown") or []
@@ -1422,6 +1428,8 @@ class QuotaPage(QWidget):
             text = f"已用 {w['used']:.0f}%"
             if w.get("resets_at"):
                 text += f" · {fmt_clock(w['resets_at'])} 重置"
+            if (w.get("age") or 0) >= DETAIL_AGE_NOTE_S:
+                text += f" · {fmt_span(w['age'])}前的数据"
             val.setText(text)
             bar.set(remain / 100.0, remain_rgb(remain))
 
@@ -3834,31 +3842,18 @@ class ProvidersPage(QWidget):
         self.agent_msg.setText("✓ 已复制配置到剪贴板")
 
     def _toggle_gemini_hooks(self):
-        kind = str(self.agent_kind.currentData() or "gemini_cli")
-        if kind == "cursor":
-            if getattr(self, "_cursor_hooks_installed", False):
-                fn = getattr(self.pet, "uninstall_cursor_hooks", None)
-                ok, path = fn() if callable(fn) else (False, "")
-                set_role(self.agent_msg, "sub" if ok else "warn")
-                self.agent_msg.setText("已移除 Cursor 钩子" if ok else "移除失败")
-            else:
-                fn = getattr(self.pet, "install_cursor_hooks", None)
-                ok, path = fn() if callable(fn) else (False, "")
-                set_role(self.agent_msg, "good" if ok else "warn")
-                self.agent_msg.setText(f"✓ 已自动写入 {path}" if ok else "写入失败")
-            self._refresh_agent_box()
-            return
-        if getattr(self, "_gemini_hooks_installed", False):
-            fn = getattr(self.pet, "uninstall_gemini_cli_hooks", None)
-            ok, path = fn() if callable(fn) else (False, "")
-            set_role(self.agent_msg, "sub" if ok else "warn")
-            self.agent_msg.setText("已移除 Gemini CLI 钩子" if ok else "移除失败")
+        if str(self.agent_kind.currentData() or "gemini_cli") == "cursor":
+            installed = getattr(self, "_cursor_hooks_installed", False)
+            fn_name = "uninstall_cursor_hooks" if installed else "install_cursor_hooks"
         else:
-            fn = getattr(self.pet, "install_gemini_cli_hooks", None)
-            ok, path = fn() if callable(fn) else (False, "")
-            set_role(self.agent_msg, "good" if ok else "warn")
-            self.agent_msg.setText(f"✓ 已自动写入 {path}" if ok else "写入失败")
+            installed = getattr(self, "_gemini_hooks_installed", False)
+            fn_name = "uninstall_gemini_cli_hooks" if installed else "install_gemini_cli_hooks"
+        fn = getattr(self.pet, fn_name, None)
+        ok, detail = fn() if callable(fn) else (False, "")
         self._refresh_agent_box()
+        if not ok:                       # 放在刷新后面，否则失败原因会被默认提示盖掉
+            set_role(self.agent_msg, "warn")
+            self.agent_msg.setText(("移除失败" if installed else "写入失败") + (f"：{detail}" if detail else ""))
 
     def _test_agent_event(self):
         kind = str(self.agent_kind.currentData() or "gemini_cli")
