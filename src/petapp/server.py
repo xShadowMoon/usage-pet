@@ -31,6 +31,7 @@ from . import ledger, winutil
 
 DEFAULT_PORT = 47828
 PORT_TRIES = 6
+WAKE_SOURCE_USER = "user"
 
 # 主线程写、服务线程读的共享状态
 STATUS = {"state": "idle", "base": "idle", "approvals_on": True, "approval_timeout": 120}
@@ -154,9 +155,14 @@ class _Handler(BaseHTTPRequestHandler):
             self._reply({"ok": True, "app": "claude-pet"})
             return
         if path == "/wake":
-            self._read_body()
-            BRIDGE.wake.emit()
-            self._reply({"ok": True, "action": "wake"})
+            # 只有用户亲手重复启动才弹面板；旧版本 / 旧 wake.vbs 发来的 /wake 不带来源，
+            # 多半是 hook 间接触发的，记一笔就好，绝不弹窗。
+            by_user = self._read_body().get("source") == WAKE_SOURCE_USER
+            ledger.record("pet", src="wake", ev="wake", result="opened" if by_user else "ignored",
+                          detail="user" if by_user else "no_user_source")
+            if by_user:
+                BRIDGE.wake.emit()
+            self._reply({"ok": True, "action": "wake" if by_user else "ignored"})
             return
         if path == "/status":
             self._reply({"ok": True, "state": STATUS.get("state"), "base": STATUS.get("base"),
@@ -331,7 +337,7 @@ class EventServer:
 
 
 def wake_running_instance(preferred_port=None, timeout=1.0):
-    """向已在运行的本机实例发送 /wake，将其桌宠与主面板唤起置顶。"""
+    """用户重复启动时，向已在运行的本机实例发送 /wake，将其桌宠与主面板唤起置顶。"""
     import urllib.request
     ports = []
     if preferred_port:
@@ -344,9 +350,10 @@ def wake_running_instance(preferred_port=None, timeout=1.0):
         if p not in ports:
             ports.append(p)
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    body = json.dumps({"source": WAKE_SOURCE_USER}).encode("utf-8")
     for port in ports:
         try:
-            req = urllib.request.Request(f"http://127.0.0.1:{port}/wake", method="POST", data=b"{}")
+            req = urllib.request.Request(f"http://127.0.0.1:{port}/wake", method="POST", data=body)
             with opener.open(req, timeout=timeout) as resp:
                 if resp.status == 200:
                     return True

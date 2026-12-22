@@ -49,6 +49,16 @@ class SingleInstanceWakeTests(unittest.TestCase):
             APP.processEvents()
             self.assertTrue(ok)
             self.assertEqual(len(woke), 1)
+
+            # 旧版本第二实例发的是 b"{}"（可能由 hook 触发）：应答成功，但不能弹面板
+            import urllib.request
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            for body in (b"{}", b""):
+                req = urllib.request.Request(f"http://127.0.0.1:{port}/wake", method="POST", data=body)
+                with opener.open(req, timeout=1.5) as resp:
+                    self.assertEqual(resp.status, 200)
+                APP.processEvents()
+            self.assertEqual(len(woke), 1)
         finally:
             try:
                 server.BRIDGE.wake.disconnect(cb)
