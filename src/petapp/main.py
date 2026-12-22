@@ -18,6 +18,7 @@ from PySide6.QtWidgets import QApplication
 
 from petapp import winutil
 from petapp.common import DATA_DIR
+from petapp.updater import update_in_progress
 
 
 def setup_log():
@@ -61,6 +62,11 @@ def main():
 
     if args.port:
         QSettings("ClaudePet", "ClaudePet").setValue("port", args.port)
+
+    # 更新脚本正在替换程序文件，这时启动会占住文件让更新失败；更新完脚本会自己把桌宠拉起来
+    if update_in_progress():
+        print("正在更新，更新完会自动启动。")
+        return 0
 
     # 已经有一只在跑了就别再开第二只；仅用户手动重复启动才唤起现有窗口，钩子拉起的（含没带 --autowake 的旧脚本）静默退出
     if not winutil.single_instance():

@@ -8,9 +8,9 @@ if "%PORT%"=="" set "PORT=47828"
 curl -s -m 2 --noproxy 127.0.0.1 -X POST -H "Content-Type: application/json" --data-binary @- -o NUL "http://127.0.0.1:%PORT%/e/%EVT%?src=claude-pet"
 if errorlevel 1 if /i "%~3"=="wake" (
     if exist "%~dp0wake.vbs" (
-        if not exist "%~dp0data\no-autowake" start "" wscript.exe "%~dp0wake.vbs"
+        if not exist "%~dp0data\no-autowake" if not exist "%~dp0data\updating" start "" wscript.exe "%~dp0wake.vbs"
     ) else if exist "%~dp0..\wake.vbs" (
-        if not exist "%~dp0..\data\no-autowake" start "" wscript.exe "%~dp0..\wake.vbs"
+        if not exist "%~dp0..\data\no-autowake" if not exist "%~dp0..\data\updating" start "" wscript.exe "%~dp0..\wake.vbs"
     )
 )
 endlocal
