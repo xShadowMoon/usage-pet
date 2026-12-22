@@ -438,6 +438,7 @@ class Pet(QWidget):
         QTimer.singleShot(1400, self._maybe_show_welcome)
         QTimer.singleShot(2600, self._maybe_show_whats_new)
         QTimer.singleShot(15000, self._maybe_auto_check_update)
+        QTimer.singleShot(20000, self._maybe_auto_update_prices)
 
     # ==================================================================
     # 状态
@@ -4465,6 +4466,17 @@ class Pet(QWidget):
             self.panel.set_update_badge(has_upd, tag, has_news=has_news)
             if hasattr(self.panel, "settings_page"):
                 self.panel.settings_page.refresh()
+
+    def _maybe_auto_update_prices(self, now=None):
+        """勾了"每周自动更新"时，超过一周就在后台更新一次价格表。"""
+        from . import price_feed
+        ts = time.time() if now is None else float(now)
+        if QGuiApplication.platformName() == "offscreen" or not self.ai_mode_on \
+                or not self.settings.value("auto_price_update", False, type=bool) \
+                or ts - (price_feed.load_online()[1] or 0) < price_feed.AUTO_EVERY_S:
+            return False
+        self.usage.update_prices()
+        return True
 
     def _maybe_auto_check_update(self, now=None):
         """每天最多静默检查一次 GitHub 新版本；无更新或离线时完全不打扰用户。"""

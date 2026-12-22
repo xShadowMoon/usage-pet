@@ -3,6 +3,9 @@
 All notable changes to **Usage Pet** (formerly Claude Pet) are documented in this file.
 
 ## Unreleased
+- **feat(health)**: Settings has a new "连接健康" page that lists every data source with its last success, the reason when it fails, and a one-click repair.
+- **feat(quota)**: The Claude quota page draws the 5-hour and weekly usage of the last 24 hours and marks each reset.
+- **feat(prices)**: The price table can be updated from Anthropic's official pricing page, by hand or weekly (off by default). Prices edited by hand always win, and a page that cannot be read or looks wrong is ignored.
 - **fix(history)**: Quota history keeps one point per 4 minutes with its peak, so frequent `statusLine` pushes no longer erase peaks or break the "runs out in" forecast for the 5-hour and weekly windows.
 - **fix(codex)**: Codex windows are named by their duration instead of their position, windows an account no longer has disappear, and a 5-hour window that just reset shows "待刷新" in place instead of letting the weekly number take its spot. The quota is asked again a few seconds after a reset.
 - **fix(threads)**: Toggling AI mode while a request is running no longer leaves duplicate polling threads or freezes the window.

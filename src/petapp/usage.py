@@ -27,12 +27,13 @@ from collections import deque
 
 from PySide6.QtCore import QObject, Signal
 
-from . import __version__, claude_auth, usage_cli
+from . import __version__, claude_auth, price_feed, usage_cli
 from .common import (claude_home, data_path, day_key, fmt_ago, fmt_clock, fmt_money,
                      fmt_span, fmt_tokens, load_json, make_url_opener, parse_iso, save_json)
 
 USAGE_URL = "https://api.anthropic.com/api/oauth/usage"
 QUOTA_INTERVAL_S = 300      # 平时五分钟问一次
+TRACK_GAP_S = 30 * 60       # 走势图上中间空了这么久就断开，不硬连
 RESET_DROP_PCT = 20         # 已用一下子掉这么多，就当窗口重置了
 DETAIL_INTERVAL_S = 900     # 状态栏一直在推时，也至少这么久问一次接口：分模型周额度、附加额度只有接口有
 QUOTA_MIN_GAP_S = 45        # 再急也不比这更勤，免得被限流
@@ -111,7 +112,8 @@ def pretty_model(model):
     return key or "未知模型"
 
 
-def load_price_overrides():
+def load_manual_prices():
+    """你自己改过的价格（data/prices.json）。"""
     out = {}
     raw = load_json(data_path("prices.json"), {}) or {}
     if isinstance(raw, dict):
@@ -123,6 +125,23 @@ def load_price_overrides():
             except Exception:
                 continue
     return out
+
+
+def load_price_overrides():
+    """盖在自带价格表上面的价格：在线更新来的，再盖上你手动改的。"""
+    return {**price_feed.load_online()[0], **load_manual_prices()}
+
+
+def price_changes(new, old_overrides):
+    """新价格表和现在用的比，变了几个、多了几个。"""
+    changed = added = 0
+    for key, price in new.items():
+        old = old_overrides.get(key) or PRICES.get(key)
+        if old is None:
+            added += 1
+        elif tuple(float(x) for x in old[:3]) != tuple(price):
+            changed += 1
+    return changed, added
 
 
 def save_price_override(model, price, path=None):
@@ -704,10 +723,11 @@ class TranscriptScanner:
 
     def price_rows(self):
         rows = []
+        manual = load_manual_prices()
         for raw, pretty in sorted(self.model_ids.items(), key=lambda kv: kv[1]):
             price = price_for(raw, self.overrides)
             rows.append([normalize_model(raw), pretty, list(price) if price else None,
-                         normalize_model(raw) in self.overrides])
+                         normalize_model(raw) in manual])
         return rows
 
     def _days_compact(self):
@@ -834,6 +854,31 @@ class QuotaHistory:
             five, week = peaks.get(k, [None, None])
             out.append([k, five, week])
         return out
+
+    def track(self, idx, now=None, span=86400):
+        """最近一段时间的走势。idx：1 = 5 小时，2 = 本周。
+
+        返回 (线段, 重置时间)：线段是 [[(时间, 已用)]]，窗口重置或者中间没数据就断开。
+        """
+        now = time.time() if now is None else now
+        segments, resets, prev = [], [], None
+        for p in self.points:
+            t, used = p[0], p[idx]
+            if used is None or not now - span <= t <= now:
+                continue
+            if prev is None:
+                segments.append([])
+            else:
+                t0, u0, r0 = prev
+                moved = idx == 2 and abs((p[3] or 0) - (r0 or 0)) >= 3600 and used < u0
+                if moved or u0 - used >= RESET_DROP_PCT or (used <= 2 and u0 - used >= 3):
+                    resets.append(t)
+                    segments.append([])
+                elif t - t0 > TRACK_GAP_S:
+                    segments.append([])
+            segments[-1].append((t, used))
+            prev = (t, used, p[3])
+        return segments, resets
 
     def predict_week(self, used, reset, now=None):
         """照最近一天的速度，本周额度还有多少秒用完。算不出来返回 None。"""
@@ -1051,6 +1096,7 @@ def fetch_quota():
 class UsageHub(QObject):
     quota_changed = Signal()
     local_changed = Signal()
+    prices_changed = Signal()           # 价格表在线更新的进度或结果
     turn_cost = Signal(str, dict)       # 会话 id, {"tokens", "cost", "seconds"}
     remote_changed = Signal()           # 同步中心收到别的电脑的数据了
 
@@ -1072,6 +1118,10 @@ class UsageHub(QObject):
         self._qwake = threading.Event()
         self._swake = threading.Event()
         self._qdue = 0.0
+        self.price_busy = False
+        self.price_status = ""
+        self.api_error = ""                 # 上次问接口为什么没成；quota_error 会被状态栏推送清掉，这个不会
+        self.api_ok_at = 0.0                # 上次问成的时间
         self._last_poll = time.time()       # 上次真正去问接口的时间，状态栏推送不算
         self._last_fetch = 0.0
         self._tasks = []
@@ -1083,6 +1133,7 @@ class UsageHub(QObject):
         cached = load_json(data_path("quota.json"))
         if isinstance(cached, dict) and isinstance(cached.get("windows"), list):
             self.quota = cached
+            self.api_ok_at = cached.get("detail_at") or cached.get("fetched_at") or 0.0
             for item in cached.get("history") or []:
                 if isinstance(item, list) and len(item) == 3:
                     self.history.append(tuple(item))
@@ -1135,6 +1186,31 @@ class UsageHub(QObject):
         self.scanner.overrides = load_price_overrides()
         self._recompute = True
         self._swake.set()
+
+    def update_prices(self):
+        """后台从官方定价页更新价格表，结果写进 price_status，再发 prices_changed。"""
+        if self.price_busy:
+            return
+        self.price_busy = True
+        self.price_status = "正在读官方定价页…"
+        self.prices_changed.emit()
+
+        def job():
+            try:
+                before = self.scanner.overrides
+                changed, added = price_changes(price_feed.fetch(), before)
+                self.scanner.overrides = load_price_overrides()
+                self._recompute = True
+                self._swake.set()
+                self.price_status = f"已更新，改了 {changed} 个、新增 {added} 个" if changed or added else "已是最新，没有变化"
+            except ValueError as err:
+                self.price_status = f"没更新：{err}，继续用原来的价格"
+            except Exception:
+                self.price_status = "没更新：连不上官方定价页，看看网络或代理"
+            self.price_busy = False
+            self.prices_changed.emit()
+
+        threading.Thread(target=job, daemon=True).start()
 
     def set_cli_fallback(self, on):
         self.fetcher.cli_allowed = bool(on)
@@ -1498,6 +1574,7 @@ class UsageHub(QObject):
             snap = self.fetcher.fetch()
         except QuotaError as err:
             with self._qlock:
+                self.api_error = err.text
                 old = self.quota or {}
                 if old.get("source") == "statusline" and (old.get("fetched_at") or 0) >= now:
                     return self._next_due(old, QUOTA_INTERVAL_S, now), QUOTA_INTERVAL_S
@@ -1510,6 +1587,7 @@ class UsageHub(QObject):
                 return self._next_due(self.quota, wait, now), backoff
         except Exception as err:
             with self._qlock:
+                self.api_error = f"额度数据出错了：{err.__class__.__name__}"
                 old = self.quota or {}
                 if old.get("source") == "statusline" and (old.get("fetched_at") or 0) >= now:
                     return self._next_due(old, QUOTA_INTERVAL_S, now), QUOTA_INTERVAL_S
@@ -1519,6 +1597,8 @@ class UsageHub(QObject):
         with self._qlock:
             self.quota_error = ""
             self.error_kind = ""
+            self.api_error = ""
+            self.api_ok_at = snap["fetched_at"]
             old = self.quota or {}
             statusline_fresher = old.get("source") == "statusline" and (old.get("fetched_at") or 0) >= now
             snap["detail_at"] = snap["fetched_at"]
