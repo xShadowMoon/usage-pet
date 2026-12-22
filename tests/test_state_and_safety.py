@@ -172,6 +172,7 @@ class ToggleTests(unittest.TestCase):
                 p.changed.connect(lambda: seen.append(1))
                 src.quota_changed.emit()
                 p.stop()
+                p.stop()                        # 切 AI 模式时会停两次，不能再报断不开
             src.quota_changed.emit()
             src.status_changed.emit()
             self.assertEqual(seen, [1], cls.__name__)
@@ -298,6 +299,8 @@ class FullscreenTests(unittest.TestCase):
         self.assertFalse(check("Chrome_WidgetWin_1", 0x15040000, True, over, self.MON))
         self.assertFalse(check("XamlExplorerHostIslandWindow", 0x94000000, False, self.MON, self.MON))
         self.assertTrue(check("Chrome_WidgetWin_1", 0x17000000, True, self.MON, self.MON))
+        self.assertFalse(check("Windows.UI.Core.CoreWindow", 0x94000000, False, self.MON, self.MON))
+        self.assertTrue(check("ApplicationFrameWindow", 0x94000000, False, self.MON, self.MON))
         self.assertTrue(check("UnityWndClass", 0x94000000, False, self.MON, self.MON))
         self.assertFalse(check("UnityWndClass", 0x94000000, False, (0, 0, 1600, 900), self.MON))
 

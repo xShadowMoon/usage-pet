@@ -404,6 +404,8 @@ _SHELL_CLASSES = {
     # 任务视图和 Alt+Tab 的切换界面会短暂铺满整个屏幕
     "MultitaskingViewFrame", "XamlExplorerHostIslandWindow", "ForegroundStaging", "TaskSwitcherWnd",
     "TaskSwitcherOverlayWnd",
+    # 锁屏、开始菜单和搜索；真正全屏的商店应用外面套的是 ApplicationFrameWindow，不受影响
+    "Windows.UI.Core.CoreWindow",
 }
 _WS_CAPTION = 0x00C00000
 _WS_THICKFRAME = 0x00040000

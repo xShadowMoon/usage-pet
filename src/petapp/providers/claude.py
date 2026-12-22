@@ -20,6 +20,7 @@ class ClaudeProvider(Provider):
     def __init__(self, hub, pid="claude", name="Claude"):
         super().__init__(pid, name)
         self.hub = hub
+        self._linked = True
         hub.quota_changed.connect(self.changed)       # 直接连信号；连 .emit 每次都是新对象，断不开
 
     def snapshot(self, now):
@@ -63,6 +64,9 @@ class ClaudeProvider(Provider):
         self.hub.refresh_quota(force=force)
 
     def stop(self):
+        if not self._linked:                    # 切 AI 模式时会停两次，第二次已经没有可断的了
+            return
+        self._linked = False
         try:
             self.hub.quota_changed.disconnect(self.changed)
         except (RuntimeError, TypeError):
