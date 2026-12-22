@@ -6,6 +6,11 @@ All notable changes to **Usage Pet** (formerly Claude Pet) are documented in thi
 - **fix(autowake)**: `/wake` now opens the quota panel only for an explicit user relaunch (`{"source": "user"}`). Requests without a source, such as those sent by an older Usage Pet copy or a stale `wake.vbs` that a `SessionStart` hook still points to, are ignored. v1.1.6 only fixed the launcher script in the current install folder, so those callers could still pop up the panel.
 - **fix(autowake)**: A second instance launched from a Claude Code hook environment (`CLAUDE_PROJECT_DIR` / `CLAUDECODE`) exits silently even when the launcher script lacks `--autowake`.
 - **feat(diagnostics)**: Every `/wake` request is recorded in the local event ledger as `opened` or `ignored`, so the diagnostic report shows whether a popup came from this path.
+- **fix(strip)**: The top bar's right-click menu opens again (it raised an error on every click since v1.1.4), and the bar returns to the top within about 2 seconds after sinking below normal windows, without taking focus.
+- **fix(agents)**: One-click Gemini CLI / Cursor setup no longer replaces a config it cannot parse (comments, broken JSON); it stops and shows why. Files with a BOM are accepted, and the original is saved as `.usage-pet.bak` before a change.
+- **fix(quota)**: Continuous `statusLine` pushes no longer postpone the usage API forever. Model-specific weekly windows and extra usage refresh at least every 15 minutes and show their own age when older.
+- **fix(prices)**: Added Opus 5.6, Sonnet 5.6, Fable 5.2 and Mythos 5.2, and corrected the Sonnet 5.5 cache price. Costs already recorded are not recalculated.
+- **fix(approval)**: Approval cards show the whole command, and the allow buttons stay locked until long content has been scrolled to the end.
 
 ## v1.1.6 (2026-12-21)
 - **fix(autowake)**: Added `--autowake` flag to `main.py` and `wake.vbs` (auto-repaired on startup for existing installs), so background `SessionStart` hook wake-ups exit silently when Usage Pet is already running instead of sending `/wake` and unexpectedly popping up the main panel.
