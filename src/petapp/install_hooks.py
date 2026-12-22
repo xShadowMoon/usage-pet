@@ -22,15 +22,19 @@
 """
 
 import argparse
+import glob
 import json
 import os
+import re
 import shutil
 import sys
+import tempfile
 import time
 
 MARKER = "claude-pet"
 MARKERS = ("usage-pet", "claude-pet", "petapp/statusline.py", "petapp\\statusline.py")
 DEFAULT_PORT = 47828
+KEEP_BACKUPS = 3        # settings.json 的旧备份留最近几份，另外永远留着最早那份
 ASK_WAIT_S = 600        # 审批 hook 最多挂多久；真正等多久看桌宠菜单里"审批卡片最多等"
 
 
@@ -174,7 +178,7 @@ def load_settings(path):
     if not os.path.exists(path):
         return {}
     try:
-        with open(path, "r", encoding="utf-8") as fh:
+        with open(path, "r", encoding="utf-8-sig") as fh:
             text = fh.read().strip()
         return json.loads(text) if text else {}
     except Exception as err:
@@ -218,16 +222,59 @@ def merge(existing, ours):
     return merged
 
 
+def _prune_backups(path):
+    """自动修复会反复备份，只留最早一份（装桌宠之前的原样）和最近几份。"""
+    olds = sorted(p for p in glob.glob(glob.escape(path) + ".bak-*")
+                  if re.search(r"\.bak-\d{8}-\d{6}$", p))
+    for old in olds[1:-KEEP_BACKUPS]:
+        try:
+            os.remove(old)
+        except OSError:
+            pass
+
+
+def _replace_text(path, text):
+    """先写临时文件再整个换上去，写到一半断电也不会留下半个 settings.json。"""
+    real = os.path.realpath(path)           # 设置文件可能是软链接，要换的是它指向的那个
+    fd, tmp = tempfile.mkstemp(prefix=".tmp_", suffix=".json", dir=os.path.dirname(real))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        if os.path.exists(real):
+            shutil.copymode(real, tmp)
+        for attempt in range(5):
+            try:
+                os.replace(tmp, real)
+                return
+            except PermissionError:         # Windows 上别的程序正开着它，等一下再试
+                if attempt == 4:
+                    raise
+                time.sleep(0.1)
+    except BaseException:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
+
+
 def write_settings(path, data, quiet=False):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     if os.path.exists(path):
+        try:
+            same = _load_settings_safe(path) == data
+        except ValueError:
+            same = False
+        if same:
+            if not quiet:
+                print(f"设置没有变化：{path}")
+            return
         backup = f"{path}.bak-{time.strftime('%Y%m%d-%H%M%S')}"
         shutil.copy2(path, backup)
         if not quiet:
             print(f"旧设置已备份到：{backup}")
-    with open(path, "w", encoding="utf-8") as fh:
-        json.dump(data, fh, ensure_ascii=False, indent=2)
-        fh.write("\n")
+        _prune_backups(path)
+    _replace_text(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
     if not quiet:
         print(f"写好了：{path}")
 
@@ -237,7 +284,7 @@ def _load_settings_safe(path):
     if not os.path.exists(path):
         return {}
     try:
-        with open(path, "r", encoding="utf-8") as fh:
+        with open(path, "r", encoding="utf-8-sig") as fh:
             text = fh.read().strip()
         return json.loads(text) if text else {}
     except Exception as err:
@@ -247,8 +294,31 @@ def _load_settings_safe(path):
 _HOOKS_STATUS_CACHE = {}
 
 
-def hooks_status(project=False, path=None):
-    """检查 Claude Code settings.json 中是否已安装本桌宠 hooks（按文件 mtime+size 零延迟缓存）。"""
+def _configured_ports(hooks, statusline):
+    """我们写进设置里的 hook 和状态栏各指向哪个端口。"""
+    ports = set()
+    for groups in hooks.values():
+        for group in groups if isinstance(groups, list) else []:
+            for h in (group.get("hooks") or []) if isinstance(group, dict) else []:
+                if isinstance(h, dict) and is_our_entry(h):
+                    words = [str(a) for a in h.get("args") or []] or str(h.get("command") or "").split()
+                    ports.add(next((int(w) for w in words if re.fullmatch(r"\d{4,5}", w)), DEFAULT_PORT))
+    if isinstance(statusline, dict) and is_our_entry(statusline):
+        hit = re.search(r"\s(\d{4,5})\s*$", str(statusline.get("command") or ""))
+        ports.add(int(hit.group(1)) if hit else DEFAULT_PORT)
+    return ports
+
+
+def hooks_status(project=False, path=None, port=None):
+    """检查 settings.json 里有没有装好桌宠的 hook（文件没变就用缓存）。
+    给了 port，就在 port_matches 里说明 hook 是不是都指向桌宠现在用的端口。"""
+    res = _read_hooks_status(project, path)
+    ports = res.pop("ports", set())
+    res["port_matches"] = port is None or not ports or ports == {int(port)}
+    return res
+
+
+def _read_hooks_status(project, path):
     target = path or settings_path(project)
     try:
         st = os.stat(target)
@@ -292,6 +362,7 @@ def hooks_status(project=False, path=None):
         "path": target,
         "path_matches": matches,
         "error": "",
+        "ports": _configured_ports(hooks, sl),
     }
     _HOOKS_STATUS_CACHE[target] = (ckey, res)
     return dict(res)

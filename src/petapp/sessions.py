@@ -9,6 +9,7 @@
 import os
 import re
 import time
+from collections import deque
 from urllib.parse import urlparse
 
 READ_TOOLS = {"Read", "Grep", "Glob", "LS", "NotebookRead"}
@@ -34,6 +35,7 @@ PET_KINDS = ("thinking", "running", "working", "reading", "web", "agent")
 # 多久没动静就当它已经停了（秒）。跑命令和派帮手可能本来就很久。
 STALE_S = {"running": 1200, "agent": 1200}
 STALE_DEFAULT = 600
+LATE_S = 1.5         # hook 在后台各跑各的，会乱序到；这一轮刚停下这么久内到的工具事件算迟到
 
 # 隐私模式下用的笼统说法
 GENERIC = {"running": "⚙ 跑命令", "working": "✏ 写代码", "reading": "📖 看代码", "web": "🌐 查资料",
@@ -210,6 +212,8 @@ class Session:
         self.tasks_done = 0
         self.tasks_total = 0
         self.subagents = 0
+        self.finished_tools = deque(maxlen=64)      # 已经收到结束事件的 tool_use_id
+        self.stopped_at = 0.0
         self.error = ""
         self.waiting_for = ""
         self.unseen = False
@@ -374,15 +378,26 @@ class SessionTracker:
         s.waiting_for = ""
         s.unseen = False
         s.turn_cost = None
+        s.subagents = 0             # 漏掉的 SubagentStop 不能一直累计下去
+        s.stopped_at = 0.0
         return {"event": "prompt", "session": s}
+
+    @staticmethod
+    def _is_late(s, p, now):
+        """"开始用工具"比它自己的结束事件、或者比这一轮的 Stop 还晚到，就不能再把状态拉回干活中。"""
+        if p.get("tool_use_id") and p["tool_use_id"] in s.finished_tools:
+            return True
+        return (not p.get("agent_id") and s.state in ("idle", "error")
+                and 0 <= now - s.stopped_at < LATE_S)
 
     def _on_PreToolUse(self, s, p, now):
         name = p.get("tool_name") or ""
         inp = p.get("tool_input") if isinstance(p.get("tool_input"), dict) else {}
         kind, text, detail = describe_tool(name, inp)
+        late = self._is_late(s, p, now)
         s.tools += 1
         s.tool = name
-        if s.turn_started_at is None:
+        if s.turn_started_at is None and not late:
             s.turn_started_at = now
         if name in EDIT_TOOLS:
             path = inp.get("file_path") or inp.get("notebook_path")
@@ -392,6 +407,8 @@ class SessionTracker:
             todos = [t for t in (inp.get("todos") or []) if isinstance(t, dict)]
             s.todo_total = len(todos)
             s.todo_done = sum(1 for t in todos if t.get("status") == "completed")
+        if late:
+            return {"event": "tool_done", "session": s, "quiet": True}
         s.activity = text
         s.detail = detail
         if kind == "waiting":
@@ -419,7 +436,26 @@ class SessionTracker:
             event = "tool_other"
         return {"event": event, "session": s, "bubble": text, "generic": GENERIC.get(kind)}
 
+    def interrupt(self, s, now):
+        """你按 Esc 打断了这一轮：Claude Code 不会发 Stop，得自己收回"在干活"。"""
+        if s.turn_started_at:
+            s.work_seconds += max(0.0, now - s.turn_started_at)
+        s.turn_started_at = None
+        s.stopped_at = now
+        s.state = "idle"
+        s.kind = "idle"
+        s.waiting_for = ""
+        s.file_waiting = False
+        s.subagents = 0
+        s.activity = "这轮停下了"
+        return {"event": "interrupted", "session": s, "quiet": True}
+
+    def _on_Interrupt(self, s, p, now):
+        return self.interrupt(s, now)
+
     def _on_PostToolUse(self, s, p, now):
+        if p.get("tool_use_id"):
+            s.finished_tools.append(p["tool_use_id"])
         if s.state != "idle":
             if s.subagents > 0:
                 s.state = "working"
@@ -433,6 +469,8 @@ class SessionTracker:
         return {"event": "tool_done", "session": s, "quiet": True}
 
     def _on_PostToolUseFailure(self, s, p, now):
+        if p.get("tool_use_id"):
+            s.finished_tools.append(p["tool_use_id"])
         if s.state != "idle":
             if s.subagents > 0:
                 s.state = "working"
@@ -520,6 +558,8 @@ class SessionTracker:
             s.last_turn_seconds = secs
         s.turns += 1
         s.turn_started_at = None
+        s.stopped_at = now
+        s.subagents = 0
         s.state = "idle"
         s.kind = "idle"
         s.waiting_for = ""
@@ -534,6 +574,8 @@ class SessionTracker:
     def _on_StopFailure(self, s, p, now):
         err = p.get("error") or "unknown"
         s.turn_started_at = None
+        s.stopped_at = now
+        s.subagents = 0
         s.state = "error"
         s.kind = "idle"
         s.error = clip(p.get("last_assistant_message") or err, 80)

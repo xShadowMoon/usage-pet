@@ -10,6 +10,7 @@
 import datetime
 import json
 import os
+import re
 import shutil
 import time
 from pathlib import Path
@@ -266,17 +267,23 @@ def _load_json_bom(path):
         return {}
 
 
-def gemini_hooks_status(home_dir=None):
+def _only_port(text, port):
+    """接入命令里写的端口是不是都等于桌宠现在用的这个。"""
+    return set(re.findall(r"http://127\.0\.0\.1:(\d+)/agent/event", text)) == {str(port)}
+
+
+def gemini_hooks_status(home_dir=None, port=None):
     path = gemini_settings_path(home_dir)
     data = _load_json_bom(path)
     if not isinstance(data, dict):
         return {"installed": False, "path": path, "cli_found": bool(shutil.which("gemini"))}
     hooks = data.get("hooks") or {}
-    installed = False
+    installed = port_ok = False
     if isinstance(hooks, dict):
         raw_txt = json.dumps(hooks, ensure_ascii=False)
         installed = _GEMINI_MARKER in raw_txt and "/agent/event" in raw_txt
-    return {"installed": installed, "path": path, "cli_found": os.path.isdir(os.path.dirname(path)) or bool(shutil.which("gemini"))}
+        port_ok = installed and (port is None or _only_port(raw_txt, port))
+    return {"installed": installed, "port_matches": port_ok, "path": path, "cli_found": os.path.isdir(os.path.dirname(path)) or bool(shutil.which("gemini"))}
 
 
 def _read_agent_config(path):
@@ -635,17 +642,18 @@ def cursor_hooks_path(home_dir=None):
     return os.path.join(base, ".cursor", "hooks.json")
 
 
-def cursor_hooks_status(home_dir=None):
+def cursor_hooks_status(home_dir=None, port=None):
     path = cursor_hooks_path(home_dir)
     data = _load_json_bom(path)
     if not isinstance(data, dict):
         return {"installed": False, "path": path}
     hooks = data.get("hooks") or {}
-    installed = False
+    installed = port_ok = False
     if isinstance(hooks, dict):
         raw_txt = json.dumps(hooks, ensure_ascii=False)
         installed = _GEMINI_MARKER in raw_txt and "/agent/event" in raw_txt
-    return {"installed": installed, "path": path}
+        port_ok = installed and (port is None or _only_port(raw_txt, port))
+    return {"installed": installed, "port_matches": port_ok, "path": path}
 
 
 def install_cursor_hooks(port=47828, home_dir=None):

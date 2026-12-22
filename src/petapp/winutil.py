@@ -399,6 +399,30 @@ def single_instance(name="Local\\ClaudePet.SingleInstance"):
     return True
 
 
+_SHELL_CLASSES = {
+    "Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd",
+    # 任务视图和 Alt+Tab 的切换界面会短暂铺满整个屏幕
+    "MultitaskingViewFrame", "XamlExplorerHostIslandWindow", "ForegroundStaging", "TaskSwitcherWnd",
+    "TaskSwitcherOverlayWnd",
+    # 锁屏、开始菜单和搜索；真正全屏的商店应用外面套的是 ApplicationFrameWindow，不受影响
+    "Windows.UI.Core.CoreWindow",
+}
+_WS_CAPTION = 0x00C00000
+_WS_THICKFRAME = 0x00040000
+
+
+def is_fullscreen_window(cls, style, zoomed, rect, monitor):
+    """这个窗口算不算全屏。rect 和 monitor 都是 (左, 上, 右, 下) 的物理像素。
+
+    任务栏设成自动隐藏时，普通的最大化窗口也会铺满整个屏幕；它还带着标题栏或可拉伸边框，不算全屏。
+    """
+    if cls in _SHELL_CLASSES:
+        return False
+    if zoomed and (style & _WS_CAPTION == _WS_CAPTION or style & _WS_THICKFRAME):
+        return False
+    return rect[0] <= monitor[0] and rect[1] <= monitor[1] and rect[2] >= monitor[2] and rect[3] >= monitor[3]
+
+
 def foreground_fullscreen():
     """前台窗口是不是全屏的（游戏、全屏视频、演示）。是就返回它占的矩形 (左, 上, 右, 下)，不是返回 None。
 
@@ -417,8 +441,6 @@ def foreground_fullscreen():
             return None
         cls = ctypes.create_unicode_buffer(64)
         user32.GetClassNameW(hwnd, cls, 64)
-        if cls.value in ("Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"):
-            return None
         pid = wintypes.DWORD()
         user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
         if int(pid.value) == kernel32.GetCurrentProcessId():
@@ -437,8 +459,13 @@ def foreground_fullscreen():
         if not user32.GetMonitorInfoW(mon, ctypes.byref(info)):
             return None
         m = info.rcMonitor
-        if rect.left <= m.left and rect.top <= m.top and rect.right >= m.right and rect.bottom >= m.bottom:
-            return (m.left, m.top, m.right, m.bottom)
+        mon_rect = (m.left, m.top, m.right, m.bottom)
+        user32.IsZoomed.argtypes = [wintypes.HWND]
+        user32.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
+        style = user32.GetWindowLongW(hwnd, -16) & 0xFFFFFFFF           # GWL_STYLE
+        if is_fullscreen_window(cls.value, style, bool(user32.IsZoomed(hwnd)),
+                                (rect.left, rect.top, rect.right, rect.bottom), mon_rect):
+            return mon_rect
     except Exception:
         return None
     return None

@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """v0.9.5 回归与功能测试：审批卡片重叠/卡死修复、自定义公式、Webhook/官网直达、更新器兼容。"""
 
+import hashlib
 import io
 import json
 import os
@@ -167,17 +168,19 @@ class V095FeatureTests(unittest.TestCase):
         with zipfile.ZipFile(buf, "w") as zf:
             zf.writestr("usage-pet/usage-pet.exe", b"MZ")
         raw = buf.getvalue()
+        sha = hashlib.sha256(raw).hexdigest().encode("ascii")
         old_opener = updater.make_url_opener
         try:
             class _R:
                 headers = {"Content-Length": str(len(raw))}
-                def __init__(self): self._bio = io.BytesIO(raw)
+                def __init__(self, data): self._bio = io.BytesIO(data)
                 def __enter__(self): return self
                 def __exit__(self, *a): pass
                 def read(self, n=-1): return self._bio.read(n)
-            updater.make_url_opener = lambda: (lambda req, timeout=60: _R())
+            updater.make_url_opener = lambda: (lambda req, timeout=60: _R(sha if req.full_url.endswith(".sha256") else raw))
             with tempfile.TemporaryDirectory() as tmp:
-                stage_root, _ = updater.download_and_stage_zip("https://example.com/u.zip", updates_dir=tmp)
+                stage_root, _ = updater.download_and_stage_zip(
+                    "https://example.com/u.zip", updates_dir=tmp, sha256_url="https://example.com/u.zip.sha256")
                 self.assertTrue(os.path.isfile(os.path.join(stage_root, "usage-pet.exe")))
         finally:
             updater.make_url_opener = old_opener

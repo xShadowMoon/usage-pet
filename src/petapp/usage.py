@@ -1096,7 +1096,7 @@ class UsageHub(QObject):
             self._threads = alive
             return
         self._stop = threading.Event()
-        self._qdue = 0.0
+        self._qdue = self._last_fetch + QUOTA_MIN_GAP_S     # 来回切开关也不能把接口问得太勤
         self._qwake.clear()
         self._swake.clear()
         self._threads = []

@@ -9,6 +9,15 @@ All notable changes to **Usage Pet** (formerly Claude Pet) are documented in thi
 - **feat(quota)**: The 5-hour and weekly cards show where each number came from and how old it is. Numbers older than 20 minutes turn grey.
 - **feat(alerts)**: Claude and Codex low-quota alerts follow the threshold in settings, with an optional value for each. With the default of 20%, the weekly alert steps change from 75/90/100% used to 80/95/100%.
 - **fix(security)**: The local port rejects requests that come from web pages (foreign `Host`, `Origin` or `Sec-Fetch-Site`) with 403.
+- **fix(sessions)**: Pressing Esc ends the "thinking" state within a few seconds (read from the transcript, and from Claude Code's own status file). Helper counts reset each turn, and tool events that arrive after the turn stopped no longer bring the busy state back.
+- **fix(agents)**: "Waiting" reported by Gemini CLI, Cursor or a webhook agent stays until the agent reports something else, for up to 10 minutes, instead of being cleared after a second.
+- **fix(hooks)**: `settings.json` is only rewritten when something changes, is replaced atomically, and keeps the first backup plus the latest 3. If the pet had to switch ports, the Claude Code, Gemini CLI and Cursor hooks follow it on the next start.
+- **fix(server)**: On Windows a port already used by another program is now detected instead of being shared with it.
+- **fix(settings)**: Quiet hours can start or end at 0:00, and daily or monthly budget alerts are not repeated after a restart.
+- **fix(data)**: A data file that cannot be parsed is kept as `.broken` before it is overwritten.
+- **fix(strip)**: The top bar no longer hides for maximized windows when the taskbar auto-hides, or during Alt+Tab, and picks the right screen when monitors use different scaling.
+- **fix(updater)**: Updates without a SHA256 file are refused, and a failed update also restores `assets`, `tools` and top-level files.
+- **fix(panel)**: Quota cards no longer flash squashed for a moment when the numbers refresh. Toggling AI mode repeatedly no longer sends a quota request each time, and old provider signals are disconnected properly.
 
 ## v1.1.7 (2026-12-22)
 - **fix(autowake)**: `/wake` now opens the quota panel only for an explicit user relaunch (`{"source": "user"}`). Requests without a source, such as those sent by an older Usage Pet copy or a stale `wake.vbs` that a `SessionStart` hook still points to, are ignored. v1.1.6 only fixed the launcher script in the current install folder, so those callers could still pop up the panel.

@@ -30,6 +30,7 @@ MAX_LINE_BYTES = 8 * 1024 * 1024
 ACTIVE_AGE = 24 * 3600
 QUOTA_REFRESH_SECONDS = 120
 QUOTA_RETRY_SECONDS = 60
+QUOTA_RESTART_GAP = 45     # 来回切开关时，离上次查询至少隔这么久才自动再查
 QUOTA_STALE_SECONDS = 360
 ACCOUNT_SOURCES = ('codex_account', 'codex_wsl')
 
@@ -436,6 +437,7 @@ class CodexMonitor(QObject):
         if isinstance(self.quota, dict):
             self.quota['windows'] = list(_known_windows(self.quota).values())
         self.reader.quota = self.quota
+        self._last_attempt = 0.         # 上次查询的时刻（monotonic），停了再开也记得
         self.quota_error = ''
         self.local = {}
         self.stats = CodexStats(self.reader.root, data_path('codex_stats.json'))
@@ -568,7 +570,7 @@ class CodexMonitor(QObject):
                 self.status_changed.emit()
 
     def _quota_loop(self, stop):
-        delay, last_attempt = 0., 0.
+        delay = max(0., self._last_attempt + QUOTA_RESTART_GAP - time.monotonic()) if self._last_attempt else 0.
         while not stop.is_set():
             self._quota_wake.wait(delay)
             self._quota_wake.clear()
@@ -578,11 +580,11 @@ class CodexMonitor(QObject):
                 delay = QUOTA_REFRESH_SECONDS
                 continue
             # Coalesce repeated clicks instead of flooding the account endpoint.
-            gap = time.monotonic() - last_attempt
-            if last_attempt and gap < 5:
+            gap = time.monotonic() - self._last_attempt
+            if self._last_attempt and gap < 5:
                 delay = 5 - gap
                 continue
-            last_attempt = time.monotonic()
+            self._last_attempt = time.monotonic()
             ok = self._fetch_quota(stop)
             delay = self._next_delay() if ok else QUOTA_RETRY_SECONDS
 

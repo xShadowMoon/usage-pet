@@ -67,6 +67,7 @@ class ActionTransitionTests(unittest.TestCase):
             _claude_at = 0.0
             _last_event_at = 0.0
             _derived_base = Pet._derived_base
+            _agent_states_now = Pet._agent_states_now
             _sync_derived_state = Pet._sync_derived_state
             on_codex = Pet.on_codex
 

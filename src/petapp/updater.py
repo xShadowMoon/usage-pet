@@ -3,7 +3,7 @@
 
 设计要点：
 - 查询 GitHub Releases API（包含 Pre-release，方便 0.x 预览阶段快速迭代），自动走用户配置的代理；
-- 便携版（sys.frozen）：后台下载最新 win-x64.zip，若附带 .sha256 则先校验完整性，
+- 便携版（sys.frozen）：后台下载最新 win-x64.zip，必须有配套的 .sha256 并校验通过，
   解压后用独立更新脚本等待当前进程退出、覆盖程序文件（严格保留 data\\ 与用户自定义 assets\\*.gif）并自动重启；
 - 源码版：执行 `git pull --ff-only` 后自动重启（若有未提交改动则安全中止并提示）。
 """
@@ -147,9 +147,11 @@ def _download_bytes(url, timeout=15):
 
 
 def download_and_stage_zip(zip_url, updates_dir=None, sha256_url="", progress_cb=None, timeout=60):
-    """下载便携版 ZIP、可选校验 SHA256 并安全解压到 staging 目录，返回包含主程序 exe 的源目录。"""
+    """下载便携版 ZIP、校验 SHA256 并安全解压到 staging 目录，返回包含主程序 exe 的源目录。"""
     if not zip_url:
         raise ValueError("该版本未附带 Windows 便携版 ZIP 包")
+    if not sha256_url:
+        raise ValueError("该版本没有附带 SHA256 校验文件，没法确认安装包完整，请到发布页手动下载")
 
     base = updates_dir or os.path.join(DATA_DIR, "updates")
     os.makedirs(base, exist_ok=True)
@@ -257,6 +259,7 @@ $Rollback = {_ps_quote(rollback_dir)}
 $TargetPid = {pid_val}
 $Log = {_ps_quote(log_path)}
 $Modified = $false
+$ProgramDirs = @('assets\\default', 'assets\\presets', 'assets\\brands', 'tools')
 
 function Write-Log([string]$Msg) {{
     $ts = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'
@@ -343,6 +346,15 @@ try {{
         Write-Log "Backing up _internal for rollback safety..."
         Invoke-Robocopy (Join-Path $Dst '_internal') (Join-Path $Rollback '_internal') '/MIR'
     }}
+    foreach ($dirName in $ProgramDirs) {{
+        Invoke-Robocopy (Join-Path $Dst $dirName) (Join-Path $Rollback $dirName) '/MIR'
+    }}
+    Get-ChildItem -LiteralPath $Src -File | ForEach-Object {{
+        $oldFile = Join-Path $Dst $_.Name
+        if (Test-Path -LiteralPath $oldFile) {{
+            Copy-FileRetry $oldFile (Join-Path $Rollback $_.Name)
+        }}
+    }}
 
     # 3. 覆盖程序文件（严格保留 data\\、assets\\skins\\ 与用户自定义顶层 assets\\*.gif）
     $Modified = $true
@@ -413,6 +425,9 @@ try {{
         try {{
             if (Test-Path -LiteralPath (Join-Path $Rollback '_internal')) {{
                 Invoke-Robocopy (Join-Path $Rollback '_internal') (Join-Path $Dst '_internal') '/MIR'
+            }}
+            foreach ($dirName in $ProgramDirs) {{
+                Invoke-Robocopy (Join-Path $Rollback $dirName) (Join-Path $Dst $dirName) '/MIR'
             }}
             Get-ChildItem -LiteralPath $Rollback -File | ForEach-Object {{
                 Copy-FileRetry $_.FullName (Join-Path $Dst $_.Name)
