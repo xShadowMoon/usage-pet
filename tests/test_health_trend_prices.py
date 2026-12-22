@@ -16,6 +16,7 @@ if SRC not in sys.path:
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PySide6.QtCore import QPointF
 from PySide6.QtWidgets import QApplication
 
 from petapp import agent_stats, common, health, install_hooks, ledger, price_feed, usage
@@ -83,7 +84,9 @@ class PriceFeedTests(TempDataCase):
         hub = usage.UsageHub(cli_fallback=False)
         hub.set_price("claude-opus-5-6", [1, 2, 0.5])
         self.update(hub, PAGE)
-        self.assertEqual(hub.price_status, "已更新，改了 2 个、新增 1 个")
+        self.assertEqual(hub.price_status, "已更新，改了 1 个、新增 1 个")
+        self.update(hub, PAGE)
+        self.assertEqual(hub.price_status, "已是最新，没有变化")
         prices = hub.scanner.overrides
         self.assertEqual(usage.price_for("claude-opus-5-6", prices), (1, 2, 0.5))
         self.assertEqual(usage.price_for("claude-sonnet-5-6-20261101", prices), (1.5, 10, 0.1))
@@ -120,6 +123,14 @@ class TrackTests(TempDataCase):
         self.assertEqual(w.nearest(plot.right() - 3), (now, 60))
         self.assertIsNone(w.nearest(plot.x() + 5))
         self.assertFalse(w.grab().isNull())
+        move = SimpleNamespace(position=lambda: QPointF(plot.right() - 3, 40),
+                               globalPosition=lambda: QPointF(0, 0))
+        w.mouseMoveEvent(move)
+        w.set_data([[(now - 43200, 20), (now + 1, 61)]], [], now + 1)
+        self.assertEqual(w._hover, (now + 1, 61), "鼠标没动，刷新后还要标着最近的点")
+        w.leaveEvent(None)
+        w.set_data([[(now, 60)]], [], now)
+        self.assertIsNone(w._hover)
 
 
 class HealthTests(TempDataCase):

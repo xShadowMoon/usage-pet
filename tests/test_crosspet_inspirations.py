@@ -269,6 +269,8 @@ class WhatsNewTests(unittest.TestCase):
             page.refresh()
             self.assertIn("news", page._section_index)
             self.assertEqual(page._pill_btns["news"].text(), "✨ 新功能•")
+            grid = page.pill_wrap.layout()
+            self.assertEqual(grid.columnCount(), 4, "一行超过 4 个，小窗拉到最窄时文字会被裁")
 
             # 校验 RELEASES 中每条 go 链接的目标控件都在 _setting_targets 注册
             for rel in whats_new.RELEASES:

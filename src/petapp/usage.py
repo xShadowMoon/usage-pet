@@ -133,9 +133,12 @@ def load_price_overrides():
 
 
 def price_changes(new, old_overrides):
-    """新价格表和现在用的比，变了几个、多了几个。"""
+    """新价格表和现在用的比，变了几个、多了几个。手动改过的不受更新影响，不算。"""
+    manual = load_manual_prices()
     changed = added = 0
     for key, price in new.items():
+        if key in manual:
+            continue
         old = old_overrides.get(key) or PRICES.get(key)
         if old is None:
             added += 1

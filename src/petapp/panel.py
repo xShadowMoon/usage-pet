@@ -973,7 +973,7 @@ class DayTrack(QWidget):
         self.color = color              # None 就跟主题强调色
         self.segments, self.resets = [], []
         self.start, self.span = 0.0, 86400.0
-        self._hover = None
+        self._hover = self._mouse_x = None
         self.setMinimumHeight(104)
         self.setMouseTracking(True)
         self._font = QFont()
@@ -983,7 +983,7 @@ class DayTrack(QWidget):
     def set_data(self, segments, resets, now, span=86400.0):
         self.segments, self.resets = segments, resets
         self.start, self.span = now - span, span
-        self._hover = None
+        self._hover = self.nearest(self._mouse_x)      # 每秒刷新时鼠标可能还停在上面
         self.update()
 
     def _plot(self):
@@ -1035,12 +1035,15 @@ class DayTrack(QWidget):
 
     def nearest(self, x):
         """离鼠标最近的一个点，太远就没有。"""
+        if x is None:
+            return None
         pts = [pt for seg in self.segments for pt in seg]
         best = min(pts, key=lambda pt: abs(self._pos(*pt).x() - x), default=None)
         return best if best and abs(self._pos(*best).x() - x) <= 24 else None
 
     def mouseMoveEvent(self, e):
-        self._hover = self.nearest(e.position().x())
+        self._mouse_x = e.position().x()
+        self._hover = self.nearest(self._mouse_x)
         if self._hover:
             t, used = self._hover
             QToolTip.showText(e.globalPosition().toPoint(), f"{fmt_clock(t)}   {self.name}已用 {used:.0f}%", self)
@@ -1049,7 +1052,7 @@ class DayTrack(QWidget):
         self.update()
 
     def leaveEvent(self, _e):
-        self._hover = None
+        self._hover = self._mouse_x = None
         self.update()
 
 
@@ -1864,6 +1867,7 @@ class StatsPage(QWidget):
         self.price_lay.addWidget(make_label("价格表（每百万 token，美元：输入 / 输出 / 缓存读）", "h"))
         if not rows:
             self.price_lay.addWidget(make_label("还没读到任何模型", "sub"))
+            self._add_price_update_row()
             return
         for key, pretty, price, custom in rows[:12]:
             row = QHBoxLayout()
@@ -4706,7 +4710,7 @@ class SettingsPage(QWidget):
             pb.setCursor(Qt.PointingHandCursor)
             pb.clicked.connect(lambda _=False, k=key: self.select_section(k))
             self._pill_btns[key] = pb
-            pill_grid.addWidget(pb, idx // 5, idx % 5)
+            pill_grid.addWidget(pb, idx // 4, idx % 4)
         root.addWidget(self.pill_wrap)
 
         # ---- 主体行：宽屏左侧固定导航 + 右侧独立滚动内容区 ----
