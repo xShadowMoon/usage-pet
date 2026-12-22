@@ -300,6 +300,10 @@ class LocalServerTests(unittest.TestCase):
                         {"Host": f"host.docker.internal:{self.port}"}, {"Origin": "http://localhost:3000"}):
             with self.subTest(headers=headers):
                 self.assertEqual(self.send(**headers), 200)
+        end = time.time() + 3                   # 服务端先回复再发信号，信号会晚一点点到
+        while len(self.got) < 5 and time.time() < end:
+            _app().processEvents()
+            time.sleep(0.01)
         self.assertEqual(len(self.got), 5)
 
 
