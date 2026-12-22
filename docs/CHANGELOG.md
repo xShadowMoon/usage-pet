@@ -2,6 +2,11 @@
 
 All notable changes to **Usage Pet** (formerly Claude Pet) are documented in this file.
 
+## v1.1.7 (2026-12-22)
+- **fix(autowake)**: `/wake` now opens the quota panel only for an explicit user relaunch (`{"source": "user"}`). Requests without a source, such as those sent by an older Usage Pet copy or a stale `wake.vbs` that a `SessionStart` hook still points to, are ignored. v1.1.6 only fixed the launcher script in the current install folder, so those callers could still pop up the panel.
+- **fix(autowake)**: A second instance launched from a Claude Code hook environment (`CLAUDE_PROJECT_DIR` / `CLAUDECODE`) exits silently even when the launcher script lacks `--autowake`.
+- **feat(diagnostics)**: Every `/wake` request is recorded in the local event ledger as `opened` or `ignored`, so the diagnostic report shows whether a popup came from this path.
+
 ## v1.1.6 (2026-12-21)
 - **fix(autowake)**: Added `--autowake` flag to `main.py` and `wake.vbs` (auto-repaired on startup for existing installs), so background `SessionStart` hook wake-ups exit silently when Usage Pet is already running instead of sending `/wake` and unexpectedly popping up the main panel.
 - **fix(panel-settings)**: Reset sticky `settings` section back to the default quota view when `Pet.open_panel()` is triggered without an explicit `tab` (e.g. tray click, hover HUD click, middle-click, or context menu "打开用量面板"), preventing the Settings page from repeatedly reappearing after closing it.

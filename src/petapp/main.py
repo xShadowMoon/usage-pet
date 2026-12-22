@@ -42,6 +42,12 @@ def setup_log():
     sys.excepthook = hook
 
 
+def launched_by_hook(environ=None):
+    """是不是由 Claude Code 的 hook 拉起来的：hook 子进程会继承这些环境变量，双击图标启动则没有。"""
+    environ = os.environ if environ is None else environ
+    return bool(environ.get("CLAUDE_PROJECT_DIR") or environ.get("CLAUDECODE"))
+
+
 def main():
     setup_log()
     parser = argparse.ArgumentParser(description="Claude 桌宠")
@@ -56,9 +62,9 @@ def main():
     if args.port:
         QSettings("ClaudePet", "ClaudePet").setValue("port", args.port)
 
-    # 已经有一只在跑了就别再开第二只；仅用户手动重复启动才唤起现有窗口，钩子 --autowake 静默退出
+    # 已经有一只在跑了就别再开第二只；仅用户手动重复启动才唤起现有窗口，钩子拉起的（含没带 --autowake 的旧脚本）静默退出
     if not winutil.single_instance():
-        if args.autowake:
+        if args.autowake or launched_by_hook():
             return 0
         from petapp.server import wake_running_instance
         saved_port = args.port or QSettings("ClaudePet", "ClaudePet").value("port", 47828)

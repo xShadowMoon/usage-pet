@@ -439,10 +439,25 @@ class SettingsPopupBugfixTests(unittest.TestCase):
         with mock.patch.object(pet_main, "setup_log"), \
              mock.patch.object(winutil, "single_instance", return_value=False), \
              mock.patch.object(server, "wake_running_instance", return_value=True) as mock_wake, \
+             mock.patch.dict(os.environ), \
              mock.patch("sys.argv", ["usage-pet"]):
+            os.environ.pop("CLAUDE_PROJECT_DIR", None)
+            os.environ.pop("CLAUDECODE", None)
             rc = pet_main.main()
         self.assertEqual(rc, 0)
         mock_wake.assert_called_once()
+
+    def test_stale_launcher_without_flag_stays_silent_inside_hook(self):
+        from petapp import main as pet_main, server, winutil
+        for name in ("CLAUDE_PROJECT_DIR", "CLAUDECODE"):
+            with self.subTest(env=name), \
+                 mock.patch.object(pet_main, "setup_log"), \
+                 mock.patch.object(winutil, "single_instance", return_value=False), \
+                 mock.patch.object(server, "wake_running_instance") as mock_wake, \
+                 mock.patch.dict(os.environ, {name: "1"}), \
+                 mock.patch("sys.argv", ["usage-pet"]):
+                self.assertEqual(pet_main.main(), 0)
+                mock_wake.assert_not_called()
 
     def test_wake_vbs_includes_autowake_flag(self):
         from petapp import install_hooks
