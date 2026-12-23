@@ -6022,8 +6022,12 @@ class SettingsPage(QWidget):
         group = next((g for g in self.GROUPS if self._current_section in g), ())
         ai_on = bool(getattr(self.pet, "ai_mode_on", True))
         shown = [k for k in group if ai_on or k not in self.AI_SECTIONS]
+        grid = self.pill_wrap.layout()
         for key, btn in self._pill_btns.items():
             btn.setVisible(key in shown)
+            if key in shown:                    # 从第一格重新排起，不给没显示的分区留空位
+                grid.removeWidget(btn)
+                grid.addWidget(btn, shown.index(key) // 4, shown.index(key) % 4)
         for key, btn in self._side_btns.items():
             btn.setVisible(ai_on or key not in self.AI_SECTIONS)
         self.pill_wrap.setVisible(not self._wide and len(shown) > 1)
@@ -7019,10 +7023,20 @@ class UsagePanel(QWidget):
     def _is_home(self):
         return self.section == "overview"
 
+    @staticmethod
+    def _area_at(pos):
+        """面板左上角放在 pos 时落在哪块屏幕，返回那块屏的可用区域；都不在就取最近的。"""
+        pt = pos + QPoint(HOME_W // 2, 20)
+
+        def distance(screen):
+            g = screen.geometry()
+            return (max(g.left() - pt.x(), 0, pt.x() - g.right()) + max(g.top() - pt.y(), 0, pt.y() - g.bottom()))
+
+        return min(QGuiApplication.screens(), key=distance).availableGeometry()
+
     def _move_inside(self, pos):
         """挪到 pos，超出屏幕的部分收回来。"""
-        screen = QGuiApplication.screenAt(pos + QPoint(self.width() // 2, 20)) or self.screen()
-        area = screen.availableGeometry() if screen is not None else self._screen_area()
+        area = self._area_at(pos)
         x = max(area.left(), min(pos.x(), area.right() - self.width()))
         y = max(area.top(), min(pos.y(), area.bottom() - self.height()))
         self.move(int(x), int(y))
@@ -7046,7 +7060,8 @@ class UsagePanel(QWidget):
         body = plan.heightForWidth(width) if plan.hasHeightForWidth() else plan.sizeHint().height()
         height = (body + self.home_foot.sizeHint().height() + lay.spacing() + frame
                   + inner.top() + inner.bottom() + outer.top() + outer.bottom())
-        height = min(height, self._screen_area().height() - 40)
+        area = self._area_at(self._home_pos) if self._home_pos is not None else self._screen_area()
+        height = min(height, area.height() - 40)
         self._switching_mode = True
         try:
             self.setMinimumSize(300, 100)
@@ -7164,14 +7179,19 @@ class UsagePanel(QWidget):
             btn.style().polish(btn)
         self.settings_page.set_home_badge(show_dot)
 
+    def _sync_outer_margin(self, glass):
+        """玻璃主题不画阴影，四周不留白。记着的位置跟着挪，卡片本身在屏幕上不动。"""
+        new, old = 0 if glass else 14, self._outer_lay.contentsMargins().left()
+        if new == old:
+            return
+        self._outer_lay.setContentsMargins(new, new, new, new)
+        if self._home_pos is not None:
+            self._home_pos += QPoint(old - new, old - new)
+
     def _sync_win_glass(self):
         t = get_theme()
         glass = is_glass_theme(t)
-        if getattr(self, "_outer_lay", None) is not None:
-            if glass:
-                self._outer_lay.setContentsMargins(0, 0, 0, 0)
-            else:
-                self._outer_lay.setContentsMargins(14, 14, 14, 14)
+        self._sync_outer_margin(glass)
         if not self.isVisible():
             return
         try:
@@ -7186,11 +7206,7 @@ class UsagePanel(QWidget):
 
     def apply_theme(self, theme=None):
         t = theme or get_theme()
-        if getattr(self, "_outer_lay", None) is not None:
-            if is_glass_theme(t):
-                self._outer_lay.setContentsMargins(0, 0, 0, 0)
-            else:
-                self._outer_lay.setContentsMargins(14, 14, 14, 14)
+        self._sync_outer_margin(is_glass_theme(t))
         self.setStyleSheet(panel_qss(t))
         # 主题切换时刷新单色官方图标（OpenAI / Copilot / Cursor / Kimi 在深色下用反白版、浅色下用深黑版）
         from . import brand_icons
@@ -7551,16 +7567,16 @@ class UsagePanel(QWidget):
     def show_beside(self, rect, side="top"):
         """贴着顶部条（或左右竖条）上的那一格打开，不记成用户自己摆的位置。"""
         self.overview_page.refresh()
-        self._fit_home()
         pad = self._outer_lay.contentsMargins().left()      # 四周留给阴影的空白不算距离
+        width = HOME_W + 2 * pad
         if side == "left":
             pos = QPoint(rect.right() + 8 - pad, rect.top() - pad)
         elif side == "right":
-            pos = QPoint(rect.left() - 8 + pad - self.width(), rect.top() - pad)
+            pos = QPoint(rect.left() - 8 + pad - width, rect.top() - pad)
         else:
-            pos = QPoint(rect.center().x() - self.width() // 2, rect.bottom() + 8 - pad)
-        self._home_pos = pos
-        self._move_inside(pos)
+            pos = QPoint(rect.center().x() - width // 2, rect.bottom() + 8 - pad)
+        self._home_pos = pos            # 先定位置再算高度，高度要按条所在的那块屏来限
+        self._fit_home()
         self._present()
 
     def show_near(self, rect):
@@ -7601,6 +7617,7 @@ class UsagePanel(QWidget):
             self.move(int(x), int(y))
         if not is_wide:
             self._home_pos = self.pos()
+            self._fit_home()
         self._present()
 
     def _present(self):

@@ -9,7 +9,7 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QPoint, QSettings, Qt
+from PySide6.QtCore import QPoint, QRect, QSettings, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -175,6 +175,46 @@ class SimpleUiTests(unittest.TestCase):
             APP.processEvents()
             self.assertEqual(pet.panel.section, "overview")
         self.assertEqual((int(pet.settings.value("panel_w")), int(pet.settings.value("panel_h"))), (430, 600))
+
+    def test_section_pills_start_from_the_first_slot(self):
+        pet = self._pet()
+        pet.open_settings()
+        page = pet.panel.settings_page
+        grid = page.pill_wrap.layout()
+        for first, group in (("strip", ("strip", "ai", "health")), ("alerts", ("alerts", "system", "news"))):
+            page.select_section(first)
+            self.assertEqual([grid.getItemPosition(grid.indexOf(page._pill_btns[k]))[:2] for k in group],
+                             [(0, 0), (0, 1), (0, 2)])
+
+    def test_switching_to_glass_keeps_the_card_below_the_strip(self):
+        pet = self._pet()
+        pet.open_from_strip("codex", "codex")
+        card = lambda: pet.panel.mapToGlobal(pet.panel.card.pos())
+        APP.processEvents()
+        before = card()
+        for theme in ("glass_dark", "light"):
+            pet.set_theme_mode(theme)
+            APP.processEvents()
+            self.assertEqual(card(), before)
+            self.assertGreater(card().y(), pet.strip.geometry().bottom())
+
+    def test_list_height_follows_the_screen_it_opens_on(self):
+        pet = self._pet()
+        self.provs.update({f"p{i}": Fixed(f"p{i}", f"P{i}", [_row("w", "本周", 10.0, time.time() + 9000)])
+                           for i in range(16)})
+        pet.strip.refresh(force=True)
+        pet.open_panel(force_show=True)
+        panel = pet.panel
+
+        def area(pos):
+            return QRect(0, 0, 1080, 1920) if pos.x() < 1080 else QRect(1080, 0, 1920, 1080)
+
+        with mock.patch.object(panel, "_area_at", side_effect=area):
+            for x, screen in ((500, area(QPoint(0, 0))), (2000, area(QPoint(1500, 0))), (500, area(QPoint(0, 0)))):
+                panel.show_beside(QRect(x, 0, 60, 26))
+                APP.processEvents()
+                self.assertLessEqual(panel.geometry().bottom(), screen.bottom())
+                self.assertEqual(panel.height() > 1080, screen.height() == 1920)
 
     def test_settings_home_switches(self):
         pet = self._pet()
