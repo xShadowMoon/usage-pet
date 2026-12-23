@@ -38,6 +38,7 @@ STATUS = {"state": "idle", "base": "idle", "approvals_on": True, "approval_timeo
 
 # 这些事件顺手查一下是哪个窗口发来的，用来"点桌宠跳到会话窗口"
 MAX_BODY = 4 << 20
+BODY_TIMEOUT = 5         # 秒
 _SESSIONS_LOCK = threading.Lock()
 _CHAIN_EVENTS = {"SessionStart", "UserPromptSubmit"}
 _KNOWN_SESSIONS = set()
@@ -134,7 +135,9 @@ class _Handler(BaseHTTPRequestHandler):
         if length <= 0 or length > MAX_BODY:
             return {}
         try:
+            self.connection.settimeout(BODY_TIMEOUT)    # 说了有正文却一直不发的，不陪它等
             raw = self.rfile.read(length)
+            self.connection.settimeout(None)
             data = json.loads(raw.decode("utf-8", "ignore"))
             return data if isinstance(data, dict) else {}
         except Exception:

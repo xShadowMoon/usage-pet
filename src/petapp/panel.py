@@ -4701,6 +4701,33 @@ class DraggableOrderList(QListWidget):
             self.order_changed.emit(order)
 
 
+class _SectionStack(QWidget):
+    """一次只显示一个分区，高度也只跟它走。
+
+    QStackedWidget 遇到会换行的文字时按最高的那个分区算高度，短的分区下面会空出一大段。
+    """
+
+    def __init__(self):
+        super().__init__()
+        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self._pages = []
+        self._lay = QVBoxLayout(self)
+        self._lay.setContentsMargins(0, 0, 0, 0)
+        self._lay.setSpacing(0)
+
+    def addWidget(self, page):
+        page.setVisible(False)
+        self._lay.addWidget(page)
+        self._pages.append(page)
+        return len(self._pages) - 1
+
+    def setCurrentIndex(self, index):
+        for i, page in enumerate(self._pages):  # 先藏后显，中间不会两个分区叠着算高度
+            if i != index:
+                page.setVisible(False)
+        self._pages[index].setVisible(True)
+
+
 class SettingsPage(QWidget):
     """分组清晰的统一设置工作区：支持小卡片（顶部胶囊导航）与大窗口（左侧固定栏导航）无缝切换。"""
 
@@ -4816,8 +4843,7 @@ class SettingsPage(QWidget):
         hl.setContentsMargins(0, 0, 4, 0)
         hl.setSpacing(0)
 
-        self.section_stack = QStackedWidget()
-        self.section_stack.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.section_stack = _SectionStack()
         hl.addWidget(self.section_stack)
         self.content_scroll.setWidget(holder)
         holder.setAutoFillBackground(False)
@@ -5999,9 +6025,6 @@ class SettingsPage(QWidget):
         if key not in self._section_index:
             return
         self._current_section = key
-        for i in range(self.section_stack.count()):     # 高度只跟当前分区走，短的分区下面不留一大段空白
-            tall = QSizePolicy.Preferred if i == self._section_index[key] else QSizePolicy.Ignored
-            self.section_stack.widget(i).setSizePolicy(QSizePolicy.Ignored, tall)
         self.section_stack.setCurrentIndex(self._section_index[key])
         for k, b in self._pill_btns.items():
             b.setChecked(k == key)
@@ -7046,6 +7069,10 @@ class UsagePanel(QWidget):
         self._auto_size = QSize(int(w), int(h))
         self.resize(self._auto_size)
 
+    def _shadow_trim(self):
+        """小窗大小按带阴影的主题来记；玻璃主题四周不留白，窗口要小这么多，卡片才一样大。"""
+        return 28 - 2 * self._outer_lay.contentsMargins().left()
+
     def _fit_home(self):
         """首页的窗口跟着清单走：有几行就多高，超过屏幕才出滚动条。"""
         if not self._is_home():
@@ -7109,8 +7136,10 @@ class UsagePanel(QWidget):
                         cy = area.top() + max(0, (area.height() - h) // 2)
                         self.move(int(cx), int(cy))
             else:
-                pw = max(360, min(640, int(self.pet.settings.value("panel_w", 412) or 412)))
-                ph = max(480, min(area.height() - 20, int(self.pet.settings.value("panel_h", 640) or 640)))
+                trim = self._shadow_trim()
+                pw = max(360, min(640, int(self.pet.settings.value("panel_w", 412) or 412))) - trim
+                ph = max(480, min(area.height() - 20, int(self.pet.settings.value("panel_h", 640) or 640))) - trim
+                self.setMinimumSize(300, 100)
                 self._resize_auto(pw, ph)
                 if self._home_pos is not None:
                     self._move_inside(self._home_pos)
@@ -7129,7 +7158,8 @@ class UsagePanel(QWidget):
                                           max(sa.top(), min(py, sa.bottom() - ph)))
                         except (TypeError, ValueError):
                             pass
-            self.setMinimumSize(360, 480)       # 放在改大小之后，免得先被撑到最小尺寸又被记下来
+            trim = 0 if self.panel_mode == "wide" else self._shadow_trim()
+            self.setMinimumSize(360 - trim, 480 - trim)     # 放在改大小之后，免得先被撑到最小尺寸又被记下来
         finally:
             self._switching_mode = False
         self._sync_responsive()
@@ -7185,8 +7215,13 @@ class UsagePanel(QWidget):
         if new == old:
             return
         self._outer_lay.setContentsMargins(new, new, new, new)
+        shift = QPoint(old - new, old - new)
         if self._home_pos is not None:
-            self._home_pos += QPoint(old - new, old - new)
+            self._home_pos += shift
+        if self._auto_size.isValid() and self.panel_mode != "wide" and not self._is_home():
+            if self._home_pos is None:
+                self._home_pos = self.pos() + shift
+            self._apply_mode_size()             # 停在设置等小窗页时，窗口也跟着挪、跟着改大小
 
     def _sync_win_glass(self):
         t = get_theme()
@@ -7637,8 +7672,9 @@ class UsagePanel(QWidget):
                 self.pet.settings.setValue("panel_wide_w", self.width())
                 self.pet.settings.setValue("panel_wide_h", self.height())
             else:
-                self.pet.settings.setValue("panel_w", self.width())
-                self.pet.settings.setValue("panel_h", self.height())
+                trim = self._shadow_trim()
+                self.pet.settings.setValue("panel_w", self.width() + trim)
+                self.pet.settings.setValue("panel_h", self.height() + trim)
         self._sync_responsive()
         self._sync_win_glass()
 

@@ -198,6 +198,38 @@ class SimpleUiTests(unittest.TestCase):
             self.assertEqual(card(), before)
             self.assertGreater(card().y(), pet.strip.geometry().bottom())
 
+    def test_switching_theme_inside_settings_keeps_the_card_still(self):
+        pet = self._pet()
+        for size in ((412, 640), (360, 480)):
+            pet.settings.setValue("panel_w", size[0])
+            pet.settings.setValue("panel_h", size[1])
+            pet.open_from_strip("codex", "codex")
+            pet.panel.show_settings()
+            APP.processEvents()
+
+            def card():
+                return QRect(pet.panel.mapToGlobal(pet.panel.card.pos()), pet.panel.card.size())
+
+            before = card()
+            for theme in ("glass_dark", "glass_light", "light", "glass_dark", "dark"):
+                pet.set_theme_mode(theme)
+                APP.processEvents()
+                self.assertEqual(card(), before, theme)
+            self.assertEqual((int(pet.settings.value("panel_w")), int(pet.settings.value("panel_h"))), size)
+            pet.panel.hide()
+
+    def test_short_sections_leave_no_blank_space_below(self):
+        pet = self._pet()
+        pet.open_settings()
+        page = pet.panel.settings_page
+        for key, index in page._section_index.items():
+            page.select_section(key)
+            for _ in range(3):
+                APP.processEvents()
+            current, view = page.section_stack._pages[index], page.content_scroll.viewport()
+            need = max(current.layout().heightForWidth(current.width()), current.minimumSizeHint().height())
+            self.assertLessEqual(page.content_scroll.widget().height(), max(need, view.height()) + 2, key)
+
     def test_list_height_follows_the_screen_it_opens_on(self):
         pet = self._pet()
         self.provs.update({f"p{i}": Fixed(f"p{i}", f"P{i}", [_row("w", "本周", 10.0, time.time() + 9000)])

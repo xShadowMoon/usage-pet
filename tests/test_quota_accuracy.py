@@ -307,6 +307,13 @@ class LocalServerTests(unittest.TestCase):
             c.sendall(b"x" * 5)
             self.assertIn(b" 403 ", c.recv(4096).split(b"\r\n")[0])
 
+    def test_a_body_that_never_arrives_does_not_hang(self):
+        head = b"POST /statusline HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: null\r\nContent-Length: 10\r\n\r\n"
+        with mock.patch.object(server, "BODY_TIMEOUT", 0.2), \
+                socket.create_connection(("127.0.0.1", self.port), timeout=5) as c:
+            c.sendall(head)
+            self.assertIn(b" 403 ", c.recv(4096).split(b"\r\n")[0])
+
     def test_hooks_and_local_tools_still_work(self):
         for headers in ({}, {"Host": f"localhost:{self.port}"}, {"Host": f"[::1]:{self.port}"},
                         {"Host": f"host.docker.internal:{self.port}"}, {"Origin": "http://localhost:3000"}):
