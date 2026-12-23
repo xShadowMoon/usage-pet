@@ -2,6 +2,19 @@
 
 All notable changes to **Usage Pet** (formerly Claude Pet) are documented in this file.
 
+## Unreleased
+
+- **feat(quota)**: Weekly limits that apply to a single Claude model (such as Fable) are shown and warned about. Claude now reports them in a separate list that was ignored.
+- **fix(stats)**: Gemini CLI 0.39 and later saves chats as `.jsonl`, which was not read, so its usage stayed at zero.
+- **fix(stats)**: Archiving a Codex session older than two months no longer counts it twice, and a forked session no longer counts the part copied from the original.
+- **fix(stats)**: The statistics page includes Gemini and other agents in the model and device lists, keeps each platform's own top sessions, says which platforms have no cost estimate, updates when another computer syncs, and keeps opened rows open.
+- **fix(antigravity)**: A Google token that was revoked early is renewed once before asking to sign in again, and a rejected request on one quota endpoint falls through to the next instead of being reported as an expired sign-in.
+- **fix(copilot)**: "Unlimited" is only shown when GitHub says so. A missing quota is reported as missing, and an ended subscription as ended.
+- **fix(codex)**: Plans with only a weekly limit no longer show a 5-hour card that waits forever.
+- **fix(panel)**: Countdowns and ages on the overview page keep moving when the numbers do not change. "Extra usage: off" is only shown when Claude reported it. The price table lists every model.
+- **fix(threads)**: Turning AI mode off and on quickly no longer pauses local statistics for up to 30 seconds or leaves an extra polling thread.
+- **fix(sync)**: Data received less than 30 seconds before the pet is killed is no longer lost, and turning the sync hub off no longer freezes the window for half a second.
+
 ## v1.1.8 (2026-12-23)
 > Upgrading from v1.1.7 or older still runs the old update script. Close Claude Code before updating, so its hooks cannot start the pet halfway.
 

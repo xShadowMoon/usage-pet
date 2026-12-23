@@ -159,8 +159,9 @@ def parse_copilot_user(data):
             "detail": " · ".join(bits),
         })
 
-    # 若账号全是 unlimited，给一个清晰状态窗口避免显示成报错
-    if not wins and (plan or snaps):
+    # 每一项都明说不限量，才显示无限额；读不出额度时不能当成无限
+    items = [v for v in snaps.values() if isinstance(v, dict)]
+    if not wins and items and all(v.get("unlimited") for v in items):
         wins.append({
             "key": "copilot_plan",
             "label": "订阅",
@@ -168,6 +169,8 @@ def parse_copilot_user(data):
             "resets_at": reset_ts,
             "detail": f"{plan or 'Copilot'} · 无限额",
         })
+    if not wins and data.get("access_type_sku") == "subscription_ended":
+        raise ProviderError("parse", "Copilot 订阅已结束")
     if not wins:
         raise ProviderError("parse", "未读到 Copilot 额度快照")
     return wins, plan

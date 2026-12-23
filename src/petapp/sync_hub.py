@@ -432,10 +432,15 @@ class SyncHub:
         self.httpd = None
         self.error = ""
         self._last_save = 0.0
+        self._save_timer = None
+        self._closing = None
 
     def start(self):
         if self.httpd is not None:
             return True
+        if self._closing is not None:
+            self._closing.join(2)           # 刚关掉又打开：等旧的放开端口
+            self._closing = None
         self.secret = load_secret(create=True)
         try:
             httpd = ThreadingHTTPServer((self.host, self.port), _Handler)
@@ -451,10 +456,15 @@ class SyncHub:
         return True
 
     def stop(self):
-        if self.httpd is not None:
-            self.httpd.shutdown()
-            self.httpd.server_close()
-            self.httpd = None
+        """收尾最多要等半秒，放到后台做，界面上切开关不会卡一下。"""
+        httpd, self.httpd = self.httpd, None
+        if httpd is not None:
+            def close():
+                httpd.shutdown()
+                httpd.server_close()
+
+            self._closing = threading.Thread(target=close, daemon=True)
+            self._closing.start()
         self.store.save()
 
     @property
@@ -465,6 +475,11 @@ class SyncHub:
         self.secret = new_secret()
         return self.secret
 
+    def _save(self):
+        self._save_timer = None
+        self._last_save = time.time()
+        self.store.save()
+
     def ingest(self, payload):
         local = set()
         if self.local_ids_fn:
@@ -474,8 +489,12 @@ class SyncHub:
                 local = set()
         result = self.store.ingest(payload, local)
         if time.time() - self._last_save > 30:
-            self.store.save()
-            self._last_save = time.time()
+            self._save()
+        elif self._save_timer is None:
+            # 对方报过的不会再报，30 秒内的这一批也要落盘，不然桌宠被强行关掉就丢了
+            self._save_timer = threading.Timer(30, self._save)
+            self._save_timer.daemon = True
+            self._save_timer.start()
         if self.on_change:
             try:
                 self.on_change()

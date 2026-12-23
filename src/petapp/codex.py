@@ -460,8 +460,8 @@ class CodexMonitor(QObject):
         if self._thread is not None and self._thread.is_alive() and not self._stop.is_set():
             return
         self._stop = threading.Event()          # 换新的，停掉的旧线程不会被重新放行
-        self._wake.clear()
-        self._quota_wake.clear()
+        self._wake = threading.Event()          # 跟着换新的：清掉旧的，正要睡下的旧线程就收不到"该停了"
+        self._quota_wake = threading.Event()
         self._thread = threading.Thread(target=self._loop, args=(self._stop,), daemon=True, name='codex-pet-reader')
         self._thread.start()
         self._quota_thread = threading.Thread(target=self._quota_loop, args=(self._stop,), daemon=True, name='codex-pet-quota')
@@ -571,9 +571,10 @@ class CodexMonitor(QObject):
 
     def _quota_loop(self, stop):
         delay = max(0., self._last_attempt + QUOTA_RESTART_GAP - time.monotonic()) if self._last_attempt else 0.
+        wake = self._quota_wake
         while not stop.is_set():
-            self._quota_wake.wait(delay)
-            self._quota_wake.clear()
+            wake.wait(delay)
+            wake.clear()
             if stop.is_set():
                 break
             if not self.enabled:
@@ -602,8 +603,9 @@ class CodexMonitor(QObject):
     def _read_until(self, stop):
         first = True
         next_stats = 0.
+        wake = self._wake
         while not stop.is_set():
-            self._wake.clear()
+            wake.clear()
             if self.enabled:
                 try:
                     if self._reset:
@@ -631,7 +633,9 @@ class CodexMonitor(QObject):
                 except Exception as err:
                     self.error = f'Codex 本机记录暂时读不到：{err}'
                     self.status_changed.emit()
-            self._wake.wait(POLL_SECONDS if self.enabled else 30.0)
+            if stop.is_set():
+                break
+            wake.wait(POLL_SECONDS if self.enabled else 30.0)
 
     def window(self, key):
         for raw in (self.quota or {}).get('windows', []):

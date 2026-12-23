@@ -75,8 +75,45 @@ def _extract_gemini_tokens(msg):
     return inp, out_t + thoughts, cached, total
 
 
+def _load_gemini_chat(path):
+    """读一个 Gemini CLI 会话，统一成 {"sessionId", "messages"}。
+
+    .jsonl 里同一条消息补上用量后会按原 id 再写一行，后写的算数；
+    {"$set": ...} 是改会话信息，{"$rewindTo": ...} 是回退，回退掉的回复也花过 token，照算。
+    """
+    text = path.read_text(encoding="utf-8", errors="ignore")
+    if path.suffix != ".jsonl":
+        return json.loads(text)
+    head, messages = {}, {}
+    for line in text.splitlines():
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(row, dict):
+            continue
+        changed = row.get("$set")
+        if isinstance(changed, dict):
+            rows = changed.get("messages")
+        elif row.get("type"):
+            rows = [row]
+        else:
+            rows = row.get("messages")
+            if row.get("sessionId"):
+                head = {**row, **head}
+        for m in rows if isinstance(rows, list) else ():
+            if isinstance(m, dict):
+                key = m.get("id") or f"#{len(messages)}"
+                if _extract_gemini_tokens(m)[3] or key not in messages:
+                    messages[key] = m
+    return {**head, "messages": list(messages.values())}
+
+
 def scan_gemini_cli_stats(home_dir=None, today=None):
-    """扫描 ~/.gemini/tmp/*/chats/*.json 汇总 Gemini CLI 本地 Token 与模型用量。"""
+    """扫描 ~/.gemini/tmp/*/chats 汇总 Gemini CLI 本地 Token 与模型用量。
+
+    0.38 及更早一个会话一份 .json，之后改成逐行追加的 .jsonl，两种都认。
+    """
     base = Path(os.path.expanduser("~") if home_dir is None else str(home_dir))
     tmp_root = base / ".gemini" / "tmp"
     days = {}
@@ -85,9 +122,10 @@ def scan_gemini_cli_stats(home_dir=None, today=None):
         return {"ready": True, "at": time.time(), "days": {}, "sessions": [], "found": False}
 
     found = False
-    for chat_file in sorted(tmp_root.glob("*/chats/*.json")):
+    counted = set()               # (会话, 消息 id)：升级时 .json 会转存成 .jsonl，同一条只算一次
+    for chat_file in sorted(p for ext in ("json", "jsonl") for p in tmp_root.glob(f"*/chats/**/*.{ext}")):
         try:
-            raw = json.loads(chat_file.read_text(encoding="utf-8", errors="ignore"))
+            raw = _load_gemini_chat(chat_file)
         except Exception:
             continue
         if not isinstance(raw, dict):
@@ -100,7 +138,7 @@ def scan_gemini_cli_stats(home_dir=None, today=None):
         title = ""
         sess_tok = 0
         sess_msgs = 0
-        proj = chat_file.parent.parent.name
+        proj = chat_file.relative_to(tmp_root).parts[0]
         if len(proj) >= 32 and all(c in "0123456789abcdefABCDEF" for c in proj):
             proj = "Gemini CLI"
         fallback_ts = chat_file.stat().st_mtime
@@ -111,11 +149,17 @@ def scan_gemini_cli_stats(home_dir=None, today=None):
             mtype = str(m.get("type") or m.get("role") or "").lower()
             if not title and mtype == "user":
                 content = m.get("content")
+                if isinstance(content, list):
+                    content = " ".join(str(c.get("text") or "") for c in content if isinstance(c, dict))
                 if isinstance(content, str) and content.strip():
                     title = content.strip().splitlines()[0][:40]
             inp, out_t, cached, total = _extract_gemini_tokens(m)
             if total <= 0:
                 continue
+            if m.get("id"):
+                if (sid, m["id"]) in counted:
+                    continue
+                counted.add((sid, m["id"]))
             ts = parse_iso(m.get("timestamp")) or fallback_ts
             dk = day_key(ts)
             model = str(m.get("model") or raw.get("model") or "gemini").strip()

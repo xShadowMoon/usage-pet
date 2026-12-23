@@ -494,7 +494,7 @@ class AgentWorker:
         conf.setdefault("device_id", uuid.uuid4().hex)
         stop_ev = self._threading.Event()
         self._stop = stop_ev
-        self._wake.clear()
+        self._wake = self._threading.Event()
         self._emit(running=True, state="syncing", message="正在连接主电脑…", hub=conf.get("hub") or "")
         self._thread = self._threading.Thread(target=self._loop, args=(conf, stop_ev), daemon=True)
         self._thread.start()
@@ -521,8 +521,9 @@ class AgentWorker:
         scanner = Scanner(state, send_titles=bool(cfg.get("send_titles", True)))
         interval = max(60, int(cfg.get("interval") or DEFAULT_INTERVAL))
         wait = interval
+        wake = self._wake
         while not ev.is_set():
-            self._wake.clear()
+            wake.clear()
             if not ev.is_set():
                 self._emit(state="syncing", message="正在向主电脑同步…")
             try:
@@ -552,7 +553,7 @@ class AgentWorker:
                     break
                 self._emit(state="error", message=f"连不上主电脑（{err.__class__.__name__}），请检查地址与防火墙")
                 wait = min(wait * 2, 1800)
-            self._wake.wait(timeout=wait)
+            wake.wait(timeout=wait)
 
 
 def main(argv=None):

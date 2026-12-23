@@ -320,6 +320,12 @@ class FullscreenTests(unittest.TestCase):
 
 
 class UpdaterTests(TempCase):
+    def age_installed_files(self):
+        """装好的文件总比新下载的旧。robocopy 会跳过大小和时间都一样的文件，几乎同时写出来的 old/new 会被它当成没变。"""
+        for folder, _, names in os.walk(self.path("app")):
+            for name in names:
+                os.utime(os.path.join(folder, name), (time.time() - 3600,) * 2)
+
     def test_update_without_checksum_is_refused(self):
         with mock.patch.object(updater, "make_url_opener", side_effect=AssertionError("不该下载")):
             with self.assertRaisesRegex(ValueError, "SHA256"):
@@ -393,6 +399,7 @@ class UpdaterTests(TempCase):
         self.write("app/_internal/lib.txt", "old")
         self.write("stage/_internal/lib.txt", "new")
         self.write("app/data/no-autowake", "user")
+        self.age_installed_files()
         ps1 = updater.write_windows_update_script(self.path("stage"), self.path("app"), pid=999999,
                                                   updates_dir=self.path("updates"))
         flag = self.path("app", "data", "updating")
@@ -460,6 +467,7 @@ class UpdaterTests(TempCase):
             self.write("stage/" + name, "new")
         self.write("stage/tools/extra.cmd", "new")
         self.write("app/assets/mine.gif", "user")
+        self.age_installed_files()
         ps1 = updater.write_windows_update_script(self.path("stage"), self.path("app"), pid=999999,
                                                   updates_dir=self.path("updates"))
         # 故意不放主程序，更新脚本最后启动它时会失败，正好走到回滚

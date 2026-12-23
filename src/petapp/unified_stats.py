@@ -519,6 +519,14 @@ def build_unified_stats(claude_local=None, codex_local=None, sync_store=None,
             m["tokens"] += tok
             m["msgs"] += msgs
 
+    # Gemini 和其它 Agent 也算进了总数，模型榜和"主力模型"不能漏掉它们
+    for tool, extra in [("antigravity", g_sum)] + [(f"agent:{aid}", s_ag) for aid, (_ag, s_ag) in wh_summaries.items()]:
+        for row in extra["models"]:
+            m = model_map.setdefault(row["name"], {"tool": tool, "tokens": 0, "cost": 0.0, "msgs": 0})
+            m["tokens"] += int(row["tokens"])
+            m["cost"] += float(row["cost"])
+            m["msgs"] += int(row["msgs"])
+
     models = []
     for idx, (name, info) in enumerate(sorted(model_map.items(), key=lambda kv: -kv[1]["tokens"])):
         col = provider_rgb(info["tool"]) if idx < 2 else MODEL_COLORS[idx % len(MODEL_COLORS)]
@@ -555,9 +563,10 @@ def build_unified_stats(claude_local=None, codex_local=None, sync_store=None,
 
     # --- 5. 按设备分布 ---
     devices = []
-    local_tok = c_tok + x_tok
-    if local_tok > 0 or c_cost > 0 or not remote_devs:
-        devices.append({"name": "本机", "is_local": True, "online": True, "tokens": local_tok, "cost": c_cost})
+    local_tok = c_tok + x_tok + g_tok + wh_tok_total
+    local_cost = c_cost + wh_cost_total
+    if local_tok > 0 or local_cost > 0 or not remote_devs:
+        devices.append({"name": "本机", "is_local": True, "online": True, "tokens": local_tok, "cost": local_cost})
     for rd in remote_devs:
         dtok = 0
         dcost = 0.0
@@ -590,6 +599,9 @@ def build_unified_stats(claude_local=None, codex_local=None, sync_store=None,
                 "title": str(row[1]), "cost": 0.0, "tokens": int(row[2]), "msgs": int(row[3]),
             })
     sessions.sort(key=lambda s: -s["tokens"])
+    # 各平台自己的榜要在截断前挑，不然一家用得多，另一家的会话就全被挤掉了
+    claude_sessions = [s for s in sessions if s["provider"] == "claude"]
+    codex_sessions = [s for s in sessions if s["provider"] == "codex"]
     sessions = sessions[:8]
 
     # --- 7. 一年 371 天活跃热力图（Tokens & Cost，跨平台合并） ---
@@ -742,8 +754,6 @@ def build_unified_stats(claude_local=None, codex_local=None, sync_store=None,
     # --- 11. 按平台独立整合区块（每个平台独占一区：实时额度/余额 + Token/缓存 + 模型/项目/设备/会话） ---
     claude_models = [m for m in models if m["tool"] == "claude"]
     codex_models = [m for m in models if m["tool"] == "codex"]
-    claude_sessions = [s for s in sessions if s["provider"] == "claude"]
-    codex_sessions = [s for s in sessions if s["provider"] == "codex"]
 
     platform_sections = []
 

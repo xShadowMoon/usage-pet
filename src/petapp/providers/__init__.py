@@ -440,8 +440,8 @@ class PollingProvider(Provider):
     def start(self):
         if self._thread is not None and self._thread.is_alive() and not self._stop.is_set():
             return
-        self._stop.clear()
-        self._wake.clear()
+        self._stop = threading.Event()          # 换新的，还卡在请求里的旧线程不会被重新放行
+        self._wake = threading.Event()
         stop_ev = self._stop
         self._thread = threading.Thread(target=self._loop, args=(stop_ev,), daemon=True, name=f"provider-{self.pid}")
         self._thread.start()
@@ -457,8 +457,9 @@ class PollingProvider(Provider):
 
     def _loop(self, stop_ev=None):
         ev = stop_ev or self._stop
+        wake = self._wake
         while not ev.is_set():
-            self._wake.clear()
+            wake.clear()
             now = time.time()
             with self._lock:
                 due = self._due
@@ -474,7 +475,9 @@ class PollingProvider(Provider):
                         self._last_try = 0.0
                 continue
             wait_s = max(0.2, min(60.0, max(due - now, self.MIN_GAP_S - (now - last_try))))
-            self._wake.wait(wait_s)
+            if ev.is_set():
+                break
+            wake.wait(wait_s)
 
 
 class Context:

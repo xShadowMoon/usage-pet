@@ -146,6 +146,9 @@ _LOGIN_WORDS = ("not logged in", "please run /login", "invalid api key", "login 
                 "oauth token has expired", "authentication_error")
 
 
+_MODEL_WEEK = re.compile(r"^\W*current\s+week\s*\(\s*([^)%]{2,40}?)\s*\)", re.I)
+
+
 def _compact(line):
     return re.sub(r"[^a-z0-9%]", "", line.lower())
 
@@ -162,6 +165,10 @@ def _section(line):
             return "seven_day_opus"
         if rest.startswith("sonnet"):
             return "seven_day_sonnet"
+        m = _MODEL_WEEK.match(line)
+        if m:
+            from .usage import model_week_window
+            return model_week_window(m.group(1).removesuffix(" only"), 0.0, None)["key"]
     return None
 
 
@@ -284,6 +291,9 @@ def parse_usage_text(text, now=None):
                     reset = parse_reset(rm.group(1), now)
         if used is not None:
             found[key] = {"key": key, "used": min(100.0, used), "resets_at": reset}
+            m = _MODEL_WEEK.match(line)
+            if m:
+                found[key]["model"] = m.group(1).removesuffix(" only")
     return list(found.values())
 
 
@@ -299,7 +309,8 @@ def fetch(exe=None, runner=None, now=None):
         raise CliError("没从 /usage 的输出里读到额度")
     order = list(WINDOW_LABELS)
     for w in wins:
-        w["label"] = WINDOW_LABELS.get(w["key"], "其它限额")
+        model = w.pop("model", "")
+        w["label"] = WINDOW_LABELS.get(w["key"]) or (f"本周 · {model}" if model else "其它限额")
     wins.sort(key=lambda w: order.index(w["key"]) if w["key"] in order else 99)
     return {"fetched_at": time.time() if now is None else now, "source": "cli", "plan": "",
             "windows": wins, "money": [], "extra": {}, "breakdown": [],
