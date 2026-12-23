@@ -502,6 +502,10 @@ class SettingsPopupBugfixTests(unittest.TestCase):
                 nav_calls.append((prov, sec))
                 self.section = sec
 
+            def show_home(self):
+                nav_calls.append("home")
+                self.section = "overview"
+
             def show_tab(self, tab):
                 tab_calls.append(tab)
                 self.section = str(tab)
@@ -511,10 +515,10 @@ class SettingsPopupBugfixTests(unittest.TestCase):
                 self._vis = True
 
         pet.panel = FakePanel()
-        # 1) 不带 tab 打开面板：应从粘滞的 settings 自动回到默认额度页
+        # 1) 不带 tab 打开面板：应从粘滞的 settings 自动回到首页清单
         pet.open_panel(force_show=True)
-        self.assertEqual(nav_calls, [("claude", "quota")])
-        self.assertEqual(pet.panel.section, "quota")
+        self.assertEqual(nav_calls, ["home"])
+        self.assertEqual(pet.panel.section, "overview")
 
         # 2) 明确带 tab='settings' 打开：应正常进设置页
         pet.panel.hide()

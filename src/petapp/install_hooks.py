@@ -35,7 +35,7 @@ MARKER = "claude-pet"
 MARKERS = ("usage-pet", "claude-pet", "petapp/statusline.py", "petapp\\statusline.py")
 DEFAULT_PORT = 47828
 KEEP_BACKUPS = 3        # settings.json 的旧备份留最近几份，另外永远留着最早那份
-ASK_WAIT_S = 600        # 审批 hook 最多挂多久；真正等多久看桌宠菜单里"审批卡片最多等"
+ASK_WAIT_S = 600        # 审批 hook 最多挂多久；真正等多久看设置里的"审批超时"
 
 
 def is_our_entry(obj):
@@ -495,7 +495,7 @@ def main():
     if statusline_note:
         print(statusline_note)
     if wake:
-        print(f"开新会话时桌宠没开会自动叫醒她（{os.path.basename(wake)}），不想要就在右键菜单里关掉。")
+        print(f"开新会话时桌宠没开会自动叫醒她（{os.path.basename(wake)}），不想要就在设置里关掉「会话自动唤醒桌宠」。")
     if bundled_exe("usage-pet.exe"):
         launch_hint = "usage-pet.exe 或 run.bat"
     elif bundled_exe("claude-pet.exe"):

@@ -259,7 +259,7 @@ def main():
         print(f"切图完成，已导出 {len(written)} 个动作到 {parsed.out}：")
         for name in written:
             print(f"  - {name}")
-        print("如桌宠正在运行，右键 → 外观与位置 → 角色素材 → 重新加载素材 即可立即生效。")
+        print("如桌宠正在运行，在 设置 → 桌宠与皮肤 → 重新加载 即可立即生效。")
         return 0
 
     event = ALIASES.get(word)

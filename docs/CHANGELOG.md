@@ -2,6 +2,14 @@
 
 All notable changes to **Usage Pet** (formerly Claude Pet) are documented in this file.
 
+## Unreleased
+
+- **feat(ui)**: The panel opens on one list. Each platform is a row with one number, and clicking a row opens its details in place. The navigation row, the platform tabs and the header are gone from this page.
+- **feat(strip)**: New "简洁" style shows one icon and one number per platform. The number turns amber and shows a countdown only when 20% or less is left, and the weekly limit takes its place when that is the tighter one. Existing installs switch to it once. The ring and classic styles are still in settings.
+- **feat(settings)**: Settings start on one page with what to show, platforms and alerts. Everything else is under "更多".
+- **feat(settings)**: The theme can follow the system, "only the top strip" is remembered after a restart, and alerts for finished or waiting tasks have their own switch.
+- **feat(menu)**: The right-click menu has 6 items. The removed ones are in settings or on the daily page.
+
 ## v1.1.9 (2026-12-23)
 > Updating from v1.1.7 or older still runs the old update script. Close Claude Code before updating, so its hooks cannot start the pet halfway.
 

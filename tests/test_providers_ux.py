@@ -252,12 +252,10 @@ class ProvidersUXTests(unittest.TestCase):
             panel.show()
             APP.processEvents()
 
-            # 1. 顶部导航为清晰中文标签，主题图标不再与 Gemini ✦ 撞车
-            self.assertEqual(panel.overview_button.text(), "总览")
+            # 1. 导航用清楚的中文标签
             self.assertEqual(panel.dashboard_button.text(), "统计")
             self.assertEqual(panel.system_button.text(), "电脑")
             self.assertEqual(panel.devices_button.text(), "同步")
-            self.assertNotIn("✦", {panel._theme_glyph(t) for t in ("light", "dark", "glass_dark", "glass_light")})
 
             # 2. 进入 DeepSeek 聚焦视图：401 报错自动展开密钥输入框
             panel.show_providers("deepseek")

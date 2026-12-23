@@ -284,12 +284,12 @@ class PanelTests(unittest.TestCase):
         now = time.time()
         with mock.patch.object(panel.time, "time", return_value=now):
             page.refresh()
-            first = page.grid_lay.itemAt(0).widget()
+            first = page.list_lay.itemAt(0).widget()
             page.refresh()
-            self.assertIs(page.grid_lay.itemAt(0).widget(), first)
+            self.assertIs(page.list_lay.itemAt(0).widget(), first)
         with mock.patch.object(panel.time, "time", return_value=now + 60):
             page.refresh()
-        self.assertIsNot(page.grid_lay.itemAt(0).widget(), first)
+        self.assertIsNot(page.list_lay.itemAt(0).widget(), first)
 
     def test_expanded_row_survives_new_data(self):
         toggled = []

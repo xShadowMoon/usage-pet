@@ -414,7 +414,7 @@ class StripWidgetTests(unittest.TestCase):
         b.deleteLater()
         APP.processEvents()
 
-    def test_usage_panel_dynamic_provider_bar_and_focus(self):
+    def test_usage_panel_list_and_provider_focus(self):
         from PySide6.QtCore import QObject, Signal
         from petapp.panel import UsagePanel
         from petapp.secret_store import MemoryStore, SecretStore
@@ -485,12 +485,17 @@ class StripWidgetTests(unittest.TestCase):
         panel.show()
         APP.processEvents()
 
-        # Codex 关闭时不显示 Codex；Gemini 与 DeepSeek 各占独立小图标，外加 ＋ 管理
-        self.assertEqual(list(panel.provider_buttons.keys()), ["claude", "antigravity", "deepseek", "__manage__"])
-        self.assertNotIn("codex", panel.provider_buttons)
+        # 首页清单：每个平台一行，点一行在原地展开，不跳页
+        page = panel.overview_page
+        self.assertEqual(panel.section, "overview")
+        self.assertEqual([r.pid for r in page.rows()], list(pet.providers))
+        page.toggle("antigravity")
+        APP.processEvents()
+        self.assertEqual(panel.section, "overview")
+        self.assertEqual(page.expanded_pid, "antigravity")
 
-        # 点 Gemini 图标 -> 只看 Gemini 卡片和设置
-        panel.provider_buttons["antigravity"].click()
+        # 从清单进 Gemini 的设置 -> 只看 Gemini 卡片和设置
+        page._on_open("antigravity", "providers")
         APP.processEvents()
         pp = panel.pages[panel.page_keys.index(("providers", "providers"))]
         self.assertEqual(pp._focus, "antigravity")
@@ -498,25 +503,24 @@ class StripWidgetTests(unittest.TestCase):
         self.assertTrue(pp.ds_box.isHidden())
         self.assertTrue(pp.net_box.isHidden())
 
-        # 点 DeepSeek 图标 -> 只看 DeepSeek 卡片和设置
-        panel.provider_buttons["deepseek"].click()
+        page._on_open("deepseek", "providers")
         APP.processEvents()
         self.assertEqual(pp._focus, "deepseek")
         self.assertFalse(pp.ds_box.isHidden())
         self.assertTrue(pp.ag_box.isHidden())
 
-        # 点 ＋ 管理图标 -> 显示全部配置抽屉
-        panel.provider_buttons["__manage__"].click()
+        # 返回清单；从设置进「添加平台或密钥」-> 显示全部配置，返回时回到设置
+        panel.go_back()
+        self.assertEqual(panel.section, "overview")
+        panel.show_settings()
+        panel.settings_page._open_providers_page()
         APP.processEvents()
         self.assertEqual(pp._focus, "")
         self.assertFalse(pp.ag_box.isHidden())
         self.assertFalse(pp.ds_box.isHidden())
         self.assertFalse(pp.net_box.isHidden())
-
-        # 开启 Codex 后来源栏立刻出现 Codex
-        pet.codex_on = True
-        panel.bind_providers()
-        self.assertIn("codex", panel.provider_buttons)
+        panel.go_back()
+        self.assertEqual(panel.section, "settings")
 
         panel.close()
         panel.deleteLater()
@@ -902,7 +906,10 @@ class StripWidgetTests(unittest.TestCase):
         panel.show_settings()
         APP.processEvents()
 
-        # Compact mode shows top pills and hides left sidebar
+        # Compact mode opens on the one-page home; a section under 更多 shows only its own group of pills
+        self.assertEqual(panel.settings_page._current_section, "home")
+        self.assertTrue(panel.settings_page.pill_wrap.isHidden())
+        panel.settings_page.select_section("look")
         panel.set_panel_mode("compact")
         panel.resize(360, 600)
         APP.processEvents()
@@ -920,7 +927,7 @@ class StripWidgetTests(unittest.TestCase):
             sc = panel.settings_page.content_scroll
             self.assertLessEqual(sc.widget().width(), sc.viewport().width())
 
-        # Wide mode switches to pinned left sidebar and 2-column Overview grid
+        # Wide mode switches to pinned left sidebar
         panel.set_panel_mode("wide")
         APP.processEvents()
         self.assertEqual(panel.panel_mode, "wide")
@@ -931,8 +938,10 @@ class StripWidgetTests(unittest.TestCase):
 
         panel.show_overview()
         APP.processEvents()
-        self.assertTrue(panel.overview_page._wide)
-        self.assertFalse(panel.overview_page.spend_box.isHidden())
+        self.assertLess(panel.width(), 500)     # 首页始终是一张小清单，不跟着大窗变宽
+        panel.show_settings()
+        APP.processEvents()
+        self.assertGreaterEqual(panel.width(), 780)
 
         # Toggle back to compact restores compact mode cleanly
         panel.toggle_panel_mode()

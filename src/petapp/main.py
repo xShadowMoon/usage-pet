@@ -91,7 +91,8 @@ def main():
 
     from petapp.window import Pet
     pet = Pet()
-    pet.show()
+    if pet.desktop_show() != "strip":
+        pet.show()
     return app.exec()
 
 

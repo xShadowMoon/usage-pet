@@ -28,10 +28,10 @@ from PySide6.QtWidgets import (QAbstractItemView, QAbstractSpinBox, QButtonGroup
 
 from . import winutil
 from .common import (ACCENT_DEFAULT, ACCENT_PRESETS, APP_VERSION, BAD, GITHUB_REPO, GLASS_OPACITY_MAX,
-                     GLASS_OPACITY_MIN, GOOD, MUTED, ROSE, THEME_LABELS, WARN, WEEK, accent_palette, fmt_ago,
-                     fmt_clock, fmt_hm, fmt_money, fmt_span, fmt_tokens, get_accent_color, get_glass_opacity,
-                     get_theme, glass_card_alpha, is_dark_theme, is_glass_theme, next_theme, normalize_hex_color,
-                     palette, provider_rgb, remain_rgb, set_accent_color, set_glass_opacity)
+                     GLASS_OPACITY_MIN, GOOD, MUTED, ROSE, WARN, WEEK, accent_palette, fmt_ago,
+                     fmt_clock, fmt_money, fmt_span, fmt_tokens, get_accent_color, get_glass_opacity,
+                     get_theme, glass_card_alpha, is_dark_theme, is_glass_theme, normalize_hex_color,
+                     palette, remain_rgb, set_accent_color, set_glass_opacity)
 from .dashboard import UnifiedStatsPage
 from .sessions import STATE_RGB, clip
 from .sysinfo import SysInfo, fmt_bytes
@@ -41,6 +41,7 @@ FONT_FAMILIES = ["Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Segoe 
 MODEL_RGB = [ROSE, WEEK, GOOD, WARN, (160, 120, 230), (90, 180, 210)]
 MIX_RGB = {"Claude Code": ROSE, "聊天": WEEK, "Cowork": GOOD, "其它": (200, 180, 190)}
 TABS = ("额度", "会话", "统计")
+HOME_W = 400            # 首页清单的卡片宽度
 SETTLE_MS = 30          # 刷新后等排版稳定的时间
 
 QSS = """
@@ -62,23 +63,11 @@ QFrame#row:hover { border: 1px solid rgb(236, 170, 196); background: rgb(255, 24
 QPushButton#tab { border: none; padding: 5px 12px; border-radius: 10px; color: rgb(150, 128, 140); background: transparent; font-size: 13px; }
 QPushButton#tab:checked { background: rgb(252, 228, 238); color: rgb(214, 92, 140); font-weight: 700; }
 QPushButton#tab:hover:!checked { background: rgb(253, 240, 245); }
-QPushButton#iconTab { border: none; padding: 4px 5px; border-radius: 9px; color: rgb(150, 128, 140); background: transparent; font-size: 14px; min-width: 20px; }
-QPushButton#iconTab:checked { background: rgb(252, 228, 238); color: rgb(214, 92, 140); }
-QPushButton#iconTab:hover:!checked { background: rgb(253, 240, 245); color: rgb(214, 92, 140); }
-QPushButton#iconTab[hasUpdate="true"] { color: rgb(214, 72, 124); font-weight: 700; }
 QPushButton#navChip { border: 1px solid rgb(244, 218, 230); border-radius: 9px; padding: 3px 6px; color: rgb(124, 102, 114); background: rgb(255, 249, 252); font-size: 12px; font-weight: 600; }
 QPushButton#navChip:hover:!checked { background: rgb(253, 238, 245); color: rgb(72, 56, 66); }
 QPushButton#navChip:checked { background: rgb(252, 224, 236); border-color: rgb(232, 152, 186); color: rgb(214, 82, 134); font-weight: 700; }
 QPushButton#miniPill { border: 1px solid rgb(242, 213, 227); border-radius: 8px; padding: 2px 7px; background: rgb(255, 250, 253); color: rgb(120, 96, 110); font-size: 11px; }
 QPushButton#miniPill:hover { background: rgb(252, 228, 238); border-color: rgb(236, 170, 196); color: rgb(214, 92, 140); }
-QPushButton#providerTab { border: 1px solid rgb(242, 213, 227); border-radius: 10px; padding: 5px 5px; font-size: 12px; font-weight: 700; background: rgb(255, 249, 252); color: rgb(140, 120, 132); }
-QPushButton#providerTab:hover:!checked { background: rgb(253, 240, 245); color: rgb(110, 86, 98); }
-QPushButton#providerTab:checked { background: rgb(252, 228, 238); border-color: rgb(236, 170, 196); color: rgb(214, 92, 140); }
-QPushButton#providerTab[kind="codex"]:checked { background: rgb(239, 235, 255); border-color: rgb(189, 180, 234); color: rgb(126, 108, 192); }
-QPushButton#providerTab[kind="antigravity"]:checked { background: rgb(232, 244, 255); border-color: rgb(148, 198, 242); color: rgb(42, 120, 198); }
-QPushButton#providerTab[kind="deepseek"]:checked { background: rgb(236, 240, 255); border-color: rgb(164, 180, 240); color: rgb(72, 102, 210); }
-QPushButton#providerTab[kind="custom"]:checked { background: rgb(232, 248, 240); border-color: rgb(144, 214, 178); color: rgb(42, 146, 94); }
-QPushButton#providerTab[kind="manage"] { padding: 5px 6px; min-width: 26px; }
 QToolButton#slotBtn { border: 1px solid rgb(244, 216, 229); border-radius: 10px; padding: 4px 2px; background: rgb(255, 252, 254); color: rgb(104, 84, 96); font-size: 11px; }
 QToolButton#slotBtn:hover { border-color: rgb(228, 138, 174); background: rgb(253, 238, 245); color: rgb(214, 92, 140); }
 QPushButton#icon { border: none; border-radius: 9px; padding: 3px 5px; color: rgb(150, 128, 140); background: transparent; font-size: 13px; min-width: 20px; }
@@ -142,23 +131,11 @@ QFrame#row:hover { border: 1px solid rgb(216, 124, 168); background: rgb(48, 36,
 QPushButton#tab { border: none; padding: 5px 12px; border-radius: 10px; color: rgb(178, 152, 170); background: transparent; font-size: 13px; }
 QPushButton#tab:checked { background: rgb(72, 40, 60); color: rgb(248, 146, 190); font-weight: 700; }
 QPushButton#tab:hover:!checked { background: rgb(48, 36, 54); }
-QPushButton#iconTab { border: none; padding: 4px 5px; border-radius: 9px; color: rgb(178, 152, 170); background: transparent; font-size: 14px; min-width: 20px; }
-QPushButton#iconTab:checked { background: rgb(72, 40, 60); color: rgb(248, 146, 190); }
-QPushButton#iconTab:hover:!checked { background: rgb(48, 36, 54); color: rgb(248, 146, 190); }
-QPushButton#iconTab[hasUpdate="true"] { color: rgb(252, 144, 190); font-weight: 700; }
 QPushButton#navChip { border: 1px solid rgb(96, 64, 84); border-radius: 9px; padding: 3px 6px; color: rgb(186, 162, 178); background: rgb(36, 29, 42); font-size: 12px; font-weight: 600; }
 QPushButton#navChip:hover:!checked { background: rgb(50, 38, 56); border-color: rgb(164, 96, 132); color: rgb(248, 238, 244); }
 QPushButton#navChip:checked { background: rgb(74, 42, 62); border-color: rgb(224, 126, 172); color: rgb(252, 156, 198); font-weight: 700; }
 QPushButton#miniPill { border: 1px solid rgb(108, 72, 94); border-radius: 8px; padding: 2px 7px; background: rgb(40, 32, 46); color: rgb(210, 184, 200); font-size: 11px; }
 QPushButton#miniPill:hover { background: rgb(72, 40, 60); border-color: rgb(216, 120, 166); color: rgb(252, 156, 198); }
-QPushButton#providerTab { border: 1px solid rgb(98, 66, 86); border-radius: 10px; padding: 5px 5px; font-size: 12px; font-weight: 700; background: rgb(36, 29, 42); color: rgb(186, 162, 178); }
-QPushButton#providerTab:hover:!checked { background: rgb(50, 38, 56); border-color: rgb(164, 96, 132); color: rgb(248, 238, 244); }
-QPushButton#providerTab:checked { background: rgb(74, 42, 62); border-color: rgb(224, 122, 168); color: rgb(252, 154, 196); }
-QPushButton#providerTab[kind="codex"]:checked { background: rgb(50, 40, 72); border-color: rgb(150, 126, 212); color: rgb(192, 178, 248); }
-QPushButton#providerTab[kind="antigravity"]:checked { background: rgb(36, 44, 68); border-color: rgb(104, 152, 218); color: rgb(140, 202, 255); }
-QPushButton#providerTab[kind="deepseek"]:checked { background: rgb(44, 38, 70); border-color: rgb(134, 132, 224); color: rgb(172, 180, 255); }
-QPushButton#providerTab[kind="custom"]:checked { background: rgb(32, 50, 46); border-color: rgb(88, 174, 134); color: rgb(118, 224, 168); }
-QPushButton#providerTab[kind="manage"] { padding: 5px 6px; min-width: 26px; }
 QToolButton#slotBtn { border: 1px solid rgb(104, 68, 90); border-radius: 10px; padding: 4px 2px; background: rgb(30, 24, 36); color: rgb(222, 200, 214); font-size: 11px; }
 QToolButton#slotBtn:hover { border-color: rgb(228, 124, 172); background: rgb(62, 38, 54); color: rgb(252, 156, 198); }
 QPushButton#icon { border: none; border-radius: 9px; padding: 3px 5px; color: rgb(184, 156, 174); background: transparent; font-size: 13px; min-width: 20px; }
@@ -228,23 +205,11 @@ QFrame#row:hover { border: 1px solid rgba(255, 255, 255, 76); background: rgba(2
 QPushButton#tab { border: 1px solid transparent; padding: 5px 12px; border-radius: 11px; color: rgb(184, 198, 218); background: transparent; font-size: 13px; }
 QPushButton#tab:checked { background: rgba(255, 255, 255, 34); border: 1px solid rgba(255, 255, 255, 68); color: rgb(255, 255, 255); font-weight: 700; }
 QPushButton#tab:hover:!checked { background: rgba(255, 255, 255, 20); color: rgb(246, 250, 255); }
-QPushButton#iconTab { border: 1px solid transparent; padding: 4px 5px; border-radius: 10px; color: rgb(186, 200, 222); background: transparent; font-size: 14px; min-width: 20px; }
-QPushButton#iconTab:checked { background: rgba(255, 255, 255, 34); border: 1px solid rgba(255, 255, 255, 68); color: rgb(146, 218, 255); }
-QPushButton#iconTab:hover:!checked { background: rgba(255, 255, 255, 22); color: rgb(252, 254, 255); }
-QPushButton#iconTab[hasUpdate="true"] { color: rgb(134, 212, 255); font-weight: 700; }
 QPushButton#navChip { border: 1px solid rgba(255, 255, 255, 34); border-radius: 10px; padding: 3px 6px; color: rgb(192, 204, 224); background: rgba(255, 255, 255, 16); font-size: 12px; font-weight: 600; }
 QPushButton#navChip:hover:!checked { background: rgba(255, 255, 255, 28); color: rgb(252, 254, 255); }
 QPushButton#navChip:checked { background: rgba(108, 190, 255, 48); border-color: rgba(146, 214, 255, 130); color: rgb(255, 255, 255); font-weight: 700; }
 QPushButton#miniPill { border: 1px solid rgba(255, 255, 255, 34); border-radius: 8px; padding: 2px 7px; background: rgba(255, 255, 255, 16); color: rgb(222, 232, 248); font-size: 11px; }
 QPushButton#miniPill:hover { background: rgba(108, 190, 255, 38); border-color: rgba(136, 212, 255, 135); color: white; }
-QPushButton#providerTab { border: 1px solid rgba(255, 255, 255, 32); border-radius: 11px; padding: 5px 5px; font-size: 12px; font-weight: 700; background: rgba(255, 255, 255, 16); color: rgb(194, 206, 226); }
-QPushButton#providerTab:hover:!checked { background: rgba(255, 255, 255, 28); color: rgb(252, 254, 255); }
-QPushButton#providerTab:checked { background: rgba(224, 126, 92, 58); border-color: rgba(244, 164, 132, 155); color: rgb(255, 232, 220); }
-QPushButton#providerTab[kind="codex"]:checked { background: rgba(76, 184, 176, 56); border-color: rgba(116, 220, 212, 155); color: rgb(216, 254, 250); }
-QPushButton#providerTab[kind="antigravity"]:checked { background: rgba(94, 154, 248, 58); border-color: rgba(142, 194, 255, 160); color: rgb(228, 242, 255); }
-QPushButton#providerTab[kind="deepseek"]:checked { background: rgba(112, 132, 244, 58); border-color: rgba(154, 174, 255, 160); color: rgb(232, 238, 255); }
-QPushButton#providerTab[kind="custom"]:checked { background: rgba(84, 196, 136, 56); border-color: rgba(124, 230, 174, 155); color: rgb(220, 254, 236); }
-QPushButton#providerTab[kind="manage"] { padding: 5px 6px; min-width: 26px; }
 QToolButton#slotBtn { border: 1px solid rgba(255, 255, 255, 32); border-radius: 11px; padding: 4px 2px; background: rgba(255, 255, 255, 16); color: rgb(226, 234, 248); font-size: 11px; }
 QToolButton#slotBtn:hover { border-color: rgba(124, 202, 255, 145); background: rgba(108, 190, 255, 34); color: rgb(255, 255, 255); }
 QPushButton#icon { border: none; border-radius: 10px; padding: 3px 5px; color: rgb(186, 200, 222); background: transparent; font-size: 13px; min-width: 20px; }
@@ -313,23 +278,11 @@ QFrame#row:hover { border: 1px solid rgba(10, 122, 255, 130); background: rgba(2
 QPushButton#tab { border: 1px solid transparent; padding: 5px 12px; border-radius: 11px; color: rgb(68, 84, 108); background: transparent; font-size: 13px; }
 QPushButton#tab:checked { background: rgba(255, 255, 255, 178); border: 1px solid rgba(255, 255, 255, 230); color: rgb(10, 114, 242); font-weight: 700; }
 QPushButton#tab:hover:!checked { background: rgba(255, 255, 255, 110); color: rgb(20, 28, 42); }
-QPushButton#iconTab { border: 1px solid transparent; padding: 4px 5px; border-radius: 10px; color: rgb(68, 84, 108); background: transparent; font-size: 14px; min-width: 20px; }
-QPushButton#iconTab:checked { background: rgba(255, 255, 255, 178); border: 1px solid rgba(255, 255, 255, 228); color: rgb(10, 114, 242); }
-QPushButton#iconTab:hover:!checked { background: rgba(255, 255, 255, 122); color: rgb(10, 114, 242); }
-QPushButton#iconTab[hasUpdate="true"] { color: rgb(10, 114, 242); font-weight: 700; }
 QPushButton#navChip { border: 1px solid rgba(255, 255, 255, 165); border-radius: 10px; padding: 3px 6px; color: rgb(62, 78, 102); background: rgba(255, 255, 255, 106); font-size: 12px; font-weight: 600; }
 QPushButton#navChip:hover:!checked { background: rgba(255, 255, 255, 166); color: rgb(20, 28, 42); }
 QPushButton#navChip:checked { background: rgba(255, 255, 255, 200); border-color: rgba(10, 122, 255, 145); color: rgb(10, 114, 242); font-weight: 700; }
 QPushButton#miniPill { border: 1px solid rgba(255, 255, 255, 165); border-radius: 8px; padding: 2px 7px; background: rgba(255, 255, 255, 116); color: rgb(52, 68, 92); font-size: 11px; }
 QPushButton#miniPill:hover { background: rgba(10, 122, 255, 28); border-color: rgba(10, 122, 255, 140); color: rgb(10, 114, 242); }
-QPushButton#providerTab { border: 1px solid rgba(255, 255, 255, 165); border-radius: 11px; padding: 5px 5px; font-size: 12px; font-weight: 700; background: rgba(255, 255, 255, 108); color: rgb(62, 78, 102); }
-QPushButton#providerTab:hover:!checked { background: rgba(255, 255, 255, 172); color: rgb(20, 28, 42); }
-QPushButton#providerTab:checked { background: rgba(224, 126, 92, 42); border-color: rgba(212, 108, 74, 145); color: rgb(166, 62, 32); }
-QPushButton#providerTab[kind="codex"]:checked { background: rgba(76, 184, 176, 42); border-color: rgba(56, 164, 156, 145); color: rgb(20, 116, 108); }
-QPushButton#providerTab[kind="antigravity"]:checked { background: rgba(10, 122, 255, 34); border-color: rgba(10, 122, 255, 135); color: rgb(10, 96, 214); }
-QPushButton#providerTab[kind="deepseek"]:checked { background: rgba(94, 118, 236, 36); border-color: rgba(94, 118, 236, 138); color: rgb(48, 74, 196); }
-QPushButton#providerTab[kind="custom"]:checked { background: rgba(52, 178, 118, 36); border-color: rgba(52, 178, 118, 138); color: rgb(20, 124, 72); }
-QPushButton#providerTab[kind="manage"] { padding: 5px 6px; min-width: 26px; }
 QToolButton#slotBtn { border: 1px solid rgba(255, 255, 255, 165); border-radius: 11px; padding: 4px 2px; background: rgba(255, 255, 255, 116); color: rgb(46, 60, 82); font-size: 11px; }
 QToolButton#slotBtn:hover { border-color: rgba(10, 122, 255, 140); background: rgba(10, 122, 255, 26); color: rgb(10, 114, 242); }
 QPushButton#icon { border: none; border-radius: 10px; padding: 3px 5px; color: rgb(68, 84, 108); background: transparent; font-size: 13px; min-width: 20px; }
@@ -406,6 +359,27 @@ def _checkmark_icon_url(dark_ink=False):
         return path.replace("\\", "/")
     except Exception:
         return ""
+
+
+def _simple_rules(theme):
+    """首页清单和设置首页的样式：没有边框和底色块，只在悬停、聚焦、展开时浮出一层浅底。"""
+    pal = palette(theme)
+    ink, muted = "rgb(%d, %d, %d)" % pal["ink"][:3], "rgb(%d, %d, %d)" % pal["muted"][:3]
+    base = "255, 255, 255" if pal.get("dark") else "0, 0, 0"
+    hover, on, line = (16, 12, 30) if pal.get("dark") else (12, 9, 22)
+    return [
+        "QFrame#quotaRow { background: transparent; border: 1px solid transparent; border-radius: 12px; }",
+        f'QFrame#quotaRow[expanded="true"] {{ background: rgba({base}, {on}); }}',
+        f"QFrame#quotaRow:hover {{ background: rgba({base}, {hover}); }}",
+        f'QFrame#quotaRow[keyFocus="true"] {{ border-color: {muted}; }}',
+        f'QLabel[role="rowNum"] {{ font-size: 22px; font-weight: 700; color: {ink}; }}',
+        f"QPushButton#linkBtn {{ border: none; background: transparent; padding: 2px 0; color: {muted}; font-size: 12px; text-align: left; }}",
+        f"QPushButton#linkBtn:hover, QPushButton#linkBtn:focus {{ color: {ink}; text-decoration: underline; }}",
+        f"QPushButton#linkRow {{ border: 1px solid transparent; border-radius: 9px; background: transparent; padding: 5px 2px; color: {ink}; font-size: 13px; text-align: left; }}",
+        f"QPushButton#linkRow:hover {{ background: rgba({base}, {hover}); }}",
+        f"QPushButton#linkRow:focus {{ border-color: {muted}; }}",
+        f"QFrame#hairline {{ background: rgba({base}, {line}); border: none; }}",
+    ]
 
 
 def _accent_override_qss(theme):
@@ -513,9 +487,7 @@ def _accent_override_qss(theme):
         f"QPushButton#primary {{ background: rgb({sr}, {sg}, {sb}); color: rgb({ir}, {ig}, {ib}); border: none; }}",
         f"QPushButton#primary:hover {{ background: rgb({hr}, {hg}, {hb}); }}",
         f"QPushButton#tab:checked {{ background: {soft_tint}; color: rgb({tr}, {tg}, {tb}); font-weight: 700; }}",
-        f"QPushButton#iconTab:checked {{ background: {soft_tint}; color: rgb({tr}, {tg}, {tb}); }}",
-        f"QPushButton#iconTab:hover:!checked {{ color: rgb({tr}, {tg}, {tb}); }}",
-        f'QPushButton#iconTab[hasUpdate="true"] {{ color: rgb({tr}, {tg}, {tb}); font-weight: 700; }}',
+        f'QPushButton#icon[hasUpdate="true"] {{ color: rgb({tr}, {tg}, {tb}); font-weight: 700; }}',
         f"QPushButton#navChip:checked {{ background: {soft_tint}; border-color: rgb({sr}, {sg}, {sb}); color: rgb({tr}, {tg}, {tb}); font-weight: 700; }}",
         f'QLabel[role="chip"] {{ color: rgb({tr}, {tg}, {tb}); background: {soft_tint}; }}',
         f"QSlider::groove:horizontal {{ height: 5px; border-radius: 2px; background: {groove_bg}; }}",
@@ -536,6 +508,7 @@ def _accent_override_qss(theme):
         f"QToolButton#skinCard:hover:!checked {{ border-color: rgb({br}, {bg}, {bb}); background: {pill_hover}; }}",
         f"QToolButton#skinCard:checked {{ background: {soft_tint}; border: 2px solid rgb({sr}, {sg}, {sb}); color: rgb({tr}, {tg}, {tb}); font-weight: 700; }}",
     ]
+    lines.extend(_simple_rules(theme))
     if not glass:
         lines.append(f"#card {{ border-color: rgb({br}, {bg}, {bb}); }}")
         lines.append(f"QFrame#row:hover {{ border-color: rgb({br}, {bg}, {bb}); }}")
@@ -560,9 +533,7 @@ def _panel_qss_cached(t, accent_hex, glass_opacity, is_win):
         )
         if is_win:
             qss = qss.replace("border-radius: 18px;", "border-radius: 8px;", 1)
-        return qss + (
-            '\nQPushButton#providerTab[kind="copilot"]:checked { background: rgba(146, 126, 250, 58); border-color: rgba(176, 160, 255, 165); color: rgb(236, 232, 255); }\n'
-        ) + _accent_override_qss(t)
+        return qss + _accent_override_qss(t)
     if t == "glass_light":
         ca = glass_card_alpha("glass_light")
         box_a = max(16, min(195, int(round(ca * 0.62))))
@@ -575,15 +546,8 @@ def _panel_qss_cached(t, accent_hex, glass_opacity, is_win):
         )
         if is_win:
             qss = qss.replace("border-radius: 18px;", "border-radius: 8px;", 1)
-        return qss + (
-            '\nQPushButton#providerTab[kind="copilot"]:checked { background: rgba(146, 126, 250, 36); border-color: rgba(132, 112, 240, 145); color: rgb(88, 66, 206); }\n'
-        ) + _accent_override_qss(t)
-    extra = (
-        '\nQPushButton#providerTab[kind="copilot"]:checked { background: rgb(58, 42, 82); border-color: rgb(166, 144, 252); color: rgb(228, 220, 255); }\n'
-        if t == "dark" else
-        '\nQPushButton#providerTab[kind="copilot"]:checked { background: rgb(242, 238, 255); border-color: rgb(156, 138, 244); color: rgb(92, 70, 202); }\n'
-    )
-    return (QSS_DARK if t == "dark" else QSS) + extra + _accent_override_qss(t)
+        return qss + _accent_override_qss(t)
+    return (QSS_DARK if t == "dark" else QSS) + _accent_override_qss(t)
 
 
 def panel_qss(theme=None):
@@ -3863,7 +3827,7 @@ class ProvidersPage(QWidget):
             off_btn = QPushButton("停用")
             off_btn.setObjectName("smallBtn")
             off_btn.setCursor(Qt.PointingHandCursor)
-            off_btn.setToolTip("停用此平台（可在「＋ 平台」总开关里随时重新勾选）")
+            off_btn.setToolTip("停用此平台（可在「AI 平台」总开关里随时重新勾选）")
             if st["kind"] == "antigravity":
                 off_btn.clicked.connect(lambda: self.ag_on.setChecked(False))
             elif st["kind"] == "copilot":
@@ -4322,162 +4286,242 @@ class _FitScrollArea(QScrollArea):
         return res
 
 
-class _OverviewCard(QFrame):
-    """总览页单个 AI 来源卡片：展示剩余额度/余额、双窗口进度条与重置倒计时，点击直接跳转详情页。"""
+def _clean_name(name):
+    return str(name or "").replace(" (AG)", "").strip()
 
-    def __init__(self, pid, panel_kind, st, on_open, on_action=None):
+
+def _clean_window_label(win):
+    return str(win.get("label") or "").replace(" · 全部模型", "").strip()
+
+
+class _QuotaRow(QFrame):
+    """清单里的一家：图标、名字、一个大数字；点一下在原地展开明细。拖动它可以挪整个面板。"""
+
+    def __init__(self, pid, st, expanded, on_toggle, forecast="", action=None, links=()):
         super().__init__()
-        self.setObjectName("row")
+        self.pid = pid
+        self._on_toggle = on_toggle
+        self._press = None
+        self._drag_from = None
+        self.setObjectName("quotaRow")
+        self.setProperty("expanded", bool(expanded))
         self.setCursor(Qt.PointingHandCursor)
-        self._on_open = lambda: on_open(pid, panel_kind)
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(12, 9, 12, 9)
-        lay.setSpacing(5)
+        self.setFocusPolicy(Qt.TabFocus)
+        from . import brand_icons
+        from .strip import _pick_secondary_window, low_state, short_win_value
 
         wins = st.get("windows") or []
         main = wins[0] if wins else None
-        from . import brand_icons
-        from .providers import win_value_text
-        from .strip import short_age
+        name = _clean_name(st.get("name") or pid)
+        self.setAccessibleName(name)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(10, 10, 10, 10)
+        lay.setSpacing(8)
 
         head = QHBoxLayout()
-        head.setSpacing(6)
-        name = (st.get("name") or pid).replace(" (AG)", "").strip()
-        ico = QLabel()
-        ico.setFixedSize(16, 16)
-        ico.setPixmap(brand_icons.brand_pixmap(st.get("kind") or pid, 16, name=name))
-        head.addWidget(ico)
-        head.addWidget(make_label(name, "h"))
-        age = short_age(st.get("age"))
-        if age:
-            head.addWidget(make_label(age, "tiny"))
-        head.addStretch(1)
+        head.setSpacing(10)
+        icon = QLabel()
+        icon.setFixedSize(24, 24)
+        icon.setPixmap(brand_icons.brand_pixmap(st.get("kind") or pid, 24, name=name))
+        head.addWidget(icon)
+        left = QVBoxLayout()
+        left.setSpacing(1)
+        left.addWidget(make_label(name, "h"))
+        left.addWidget(make_label(self._subtitle(st, main), "sub", wrap=main is None))
+        head.addLayout(left, 1)
+        right = QVBoxLayout()
+        right.setSpacing(1)
+        low = ""
         if main is not None:
-            val_lab = make_label(win_value_text(main), "h")
-            lv = main.get("level") or "none"
-            rgb = {"good": GOOD, "warn": WARN, "bad": BAD}.get(lv)
-            if rgb is not None:
-                val_lab.setStyleSheet("color: rgb(%d, %d, %d); font-weight: 700;" % rgb)
-            head.addWidget(val_lab)
-        else:
-            head.addWidget(make_label(st.get("error") or "等待数据", "sub"))
+            low = low_state(main.get("frac"), main.get("level") or "none")
+            value = win_value = short_win_value(main)
+            if main.get("balance") is not None:
+                from .providers import win_value_text
+                value = win_value_text(main)
+            self.value_label = self._value(value, "rowNum", low)
+            self.value_label.setToolTip("" if main.get("balance") is not None else f"还剩 {win_value}")
+            right.addWidget(self.value_label, 0, Qt.AlignRight)
+            sec = _pick_secondary_window(wins)
+            if sec is not None and sec.get("frac") is not None:
+                right.addWidget(self._value(f"{_clean_window_label(sec)} {short_win_value(sec)}", "sub",
+                                            low_state(sec["frac"], "")), 0, Qt.AlignRight)
+        head.addLayout(right)
         lay.addLayout(head)
 
-        now = time.time()
-        p_rgb = provider_rgb(st.get("kind") or pid)
-        if len(wins) >= 2 and wins[0].get("frac") is not None and wins[1].get("frac") is not None:
-            # 双窗口并排进度条（如 5小时 | 本周），信息更全且紧凑
-            dual = QHBoxLayout()
-            dual.setContentsMargins(0, 1, 0, 0)
-            dual.setSpacing(10)
-            for w in wins[:2]:
-                col = QVBoxLayout()
-                col.setSpacing(3)
-                top_w = QHBoxLayout()
-                top_w.setSpacing(4)
-                lbl = (w.get("label") or "").replace(" · 全部模型", "")
-                top_w.addWidget(make_label(lbl, "tiny"))
-                top_w.addStretch(1)
-                top_w.addWidget(make_label(win_value_text(w), "tiny"))
-                col.addLayout(top_w)
-                bar = Bar(5)
-                lv = w.get("level") or "none"
-                rgb = BAD if lv == "bad" else (WARN if lv == "warn" else p_rgb)
-                bar.set(w["frac"], rgb)
-                col.addWidget(bar)
-                if w.get("resets_at") and w["resets_at"] > now:
-                    col.addWidget(make_label(f"⏱ {fmt_hm(w['resets_at'] - now)}", "tiny"))
-                dual.addLayout(col, 1)
-            lay.addLayout(dual)
-        elif main is not None and main.get("frac") is not None:
-            bar = Bar(6)
-            lv = main.get("level") or "none"
-            rgb = BAD if lv == "bad" else (WARN if lv == "warn" else p_rgb)
-            bar.set(main["frac"], rgb)
+        if main is not None and main.get("frac") is not None:
+            from .strip import low_rgb
+            bar = Bar(4)
+            bar.set(main["frac"], low_rgb(low) if low else palette()["muted"])
             lay.addWidget(bar)
-            foot_bits = []
-            if main.get("resets_at") and main["resets_at"] > now:
-                foot_bits.append(f"⏱ {fmt_hm(main['resets_at'] - now)} 后重置")
-            if main.get("detail"):
-                foot_bits.append(str(main["detail"]))
-            if foot_bits:
-                lay.addWidget(make_label(" · ".join(foot_bits), "tiny", wrap=True))
-        elif main is None and on_action is not None:
-            act_row = QHBoxLayout()
-            act_row.setSpacing(6)
-            btn_text, btn_fn = on_action
-            btn = QPushButton(btn_text)
-            btn.setObjectName("smallBtn")
-            btn.setCursor(Qt.PointingHandCursor)
-            btn.clicked.connect(lambda _=False: btn_fn())
-            act_row.addWidget(btn)
-            act_row.addStretch(1)
-            lay.addLayout(act_row)
+        if action is not None:
+            row = QHBoxLayout()
+            row.setContentsMargins(34, 0, 0, 0)
+            row.addWidget(self._button(action[0], action[1], "smallBtn"))
+            row.addStretch(1)
+            lay.addLayout(row)
+        if expanded:
+            lay.addLayout(self._detail(st, wins, forecast, links))
+
+    @staticmethod
+    def _value(text, role, low=""):
+        lab = make_label(text, role)
+        if low:
+            from .strip import low_rgb
+            lab.setStyleSheet("color: rgb(%d, %d, %d);" % low_rgb(low))
+        return lab
+
+    @staticmethod
+    def _button(text, slot, name="linkBtn"):
+        b = QPushButton(text)
+        b.setObjectName(name)
+        b.setCursor(Qt.PointingHandCursor)
+        b.clicked.connect(lambda _=False: slot())
+        return b
+
+    @staticmethod
+    def _subtitle(st, main):
+        if main is None:
+            return str(st.get("error") or "等数据")
+        now = time.time()
+        if main.get("balance") is not None:
+            text = "账户余额"
+        elif main.get("resets_at") and main["resets_at"] > now:
+            text = f"{fmt_span(main['resets_at'] - now)}后重置"
+        else:
+            text = _clean_window_label(main) or "剩余额度"
+        age = st.get("age")
+        if age is not None and age > 30 * 60:       # 数字太旧要直接说，免得当成现在的
+            text += f" · {fmt_span(age)}前的数据"
+        return text
+
+    def _detail(self, st, wins, forecast, links):
+        from .providers import win_value_text
+        from .strip import age_text, low_state
+        now = time.time()
+        box = QVBoxLayout()
+        box.setContentsMargins(34, 2, 0, 0)
+        box.setSpacing(6)
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(12)
+        grid.setVerticalSpacing(6)
+        grid.setColumnStretch(2, 1)
+        for i, w in enumerate(wins):
+            grid.addWidget(make_label(_clean_window_label(w), "sub"), i, 0)
+            grid.addWidget(self._value(win_value_text(w), "h", low_state(w.get("frac"), w.get("level") or "none")), i, 1)
+            note = str(w.get("detail") or "")
+            if w.get("resets_at") and w["resets_at"] > now:
+                note = f"{fmt_clock(w['resets_at'])} 重置"
+            grid.addWidget(make_label(note, "sub"), i, 2, Qt.AlignRight)
+        box.addLayout(grid)
+        if forecast:
+            box.addWidget(make_label(forecast, "sub", wrap=True))
+        if wins and st.get("error"):
+            box.addWidget(make_label(str(st["error"]), "warn", wrap=True))
+        foot = QHBoxLayout()
+        foot.setSpacing(12)
+        for text, slot in links:
+            foot.addWidget(self._button(text, slot))
+        foot.addStretch(1)
+        age = age_text(st.get("age"))
+        if age:
+            foot.addWidget(make_label(age, "tiny"))
+        box.addLayout(foot)
+        return box
 
     def mousePressEvent(self, event):
         if event.button() == Qt.LeftButton:
-            self._on_open()
+            self._press = event.globalPosition().toPoint()
+            self._drag_from = None
             event.accept()
+
+    def mouseMoveEvent(self, event):
+        if self._press is None:
+            return
+        pos = event.globalPosition().toPoint()
+        if self._drag_from is None and (pos - self._press).manhattanLength() >= 6:
+            self._drag_from = self.window().pos()
+        if self._drag_from is not None:
+            self.window().move(self._drag_from + pos - self._press)
+        event.accept()
+
+    def mouseReleaseEvent(self, event):
+        if self._press is None or event.button() != Qt.LeftButton:
+            return
+        dragged, self._press, self._drag_from = self._drag_from is not None, None, None
+        event.accept()
+        if dragged:
+            done = getattr(self.window(), "finish_drag", None)
+            if callable(done):
+                done()
+        elif self.rect().contains(event.position().toPoint()):
+            self._on_toggle(self.pid)
+
+    def _mark_focus(self, on):
+        """焦点框只在用键盘走到这一行时画，刚打开面板或鼠标点的时候不画。"""
+        self.setProperty("keyFocus", bool(on))
+        self.style().unpolish(self)
+        self.style().polish(self)
+
+    def focusInEvent(self, event):
+        super().focusInEvent(event)
+        self._mark_focus(event.reason() in (Qt.TabFocusReason, Qt.BacktabFocusReason))
+
+    def focusOutEvent(self, event):
+        super().focusOutEvent(event)
+        self._mark_focus(False)
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space):
+            self._on_toggle(self.pid)
+        else:
+            super().keyPressEvent(event)
 
 
 class OverviewPage(QWidget):
-    """一屏总览页：按顶部额度条顺序汇总全部已启用的 AI 余额与剩余额度，宽屏自动切双列并附近期用量摘要。"""
+    """面板首页：一张清单，每家一行一个数字，点哪家就在原地展开哪家。"""
 
-    def __init__(self, pet, on_open, on_manage=None, on_dashboard=None):
+    layout_changed = Signal()       # 行数或展开状态变了，窗口高度要跟着变
+
+    def __init__(self, pet, on_open, on_manage=None):
         super().__init__()
         self.pet = pet
         self._on_open = on_open
         self._on_manage = on_manage
-        self._on_dashboard = on_dashboard
         self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.expanded_pid = ""
         self._sig = None
-        self._wide = False
+        self._meta_at = 0.0
+        self._meta_own = {}
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(8)
-        self.grid_lay = QGridLayout()
-        self.grid_lay.setContentsMargins(0, 0, 0, 0)
-        self.grid_lay.setHorizontalSpacing(8)
-        self.grid_lay.setVerticalSpacing(8)
-        self.list_lay = self.grid_lay
-        lay.addLayout(self.grid_lay)
-
-        self.spend_box, sb = make_box()
-        sh = QHBoxLayout()
-        sh.setSpacing(6)
-        sh.addWidget(make_label("📈 用量摘要", "h"))
-        sh.addStretch(1)
-        self.dashboard_btn = QPushButton("📊 统一统计 →")
-        self.dashboard_btn.setObjectName("smallBtn")
-        self.dashboard_btn.setCursor(Qt.PointingHandCursor)
-        self.dashboard_btn.clicked.connect(self._open_dashboard)
-        sh.addWidget(self.dashboard_btn)
-        sb.addLayout(sh)
-        self.spend_label = make_label("", "sub", wrap=True)
-        sb.addWidget(self.spend_label)
-        self.spend_box.hide()
-        lay.addWidget(self.spend_box)
-
-        self.tip = make_label("点卡片进详情 · 右键顶部栏调序与切换停靠位置", "tiny", wrap=True)
-        lay.addWidget(self.tip)
+        lay.setSpacing(0)
+        self.list_lay = QVBoxLayout()
+        self.list_lay.setContentsMargins(0, 0, 0, 0)
+        self.list_lay.setSpacing(2)
+        lay.addLayout(self.list_lay)
         lay.addStretch(1)
 
-    def _open_dashboard(self):
-        if callable(self._on_dashboard):
-            self._on_dashboard()
-        else:
-            panel = getattr(self.pet, "panel", None)
-            if panel is not None and hasattr(panel, "show_dashboard"):
-                panel.show_dashboard()
+    def meta(self):
+        """今日用量和耗尽预测。顶部条开着就用它算好的，关着才自己算，十秒一次。"""
+        strip = getattr(self.pet, "strip", None)
+        if strip is not None and strip.isVisible():
+            return strip._meta or {}
+        fn = getattr(self.pet, "_strip_stats_snapshot", None)
+        if callable(fn) and time.time() - self._meta_at > 10:
+            self._meta_at = time.time()
+            self._meta_own = fn() or {}
+        return self._meta_own
 
-    def set_wide(self, wide):
-        w = bool(wide)
-        if w != self._wide:
-            self._wide = w
-            self._sig = None
-            self.refresh()
+    def today_text(self):
+        meta = self.meta()
+        tokens, cost = int(meta.get("today_tokens") or 0), float(meta.get("today_cost") or 0.0)
+        if tokens <= 0 and cost <= 0:
+            return "今天还没有用量"
+        text = f"今天 {fmt_tokens(tokens)} tokens"
+        return text + (f"，约 {fmt_money(cost)}" if cost > 0 else "")
 
     def _ordered_states(self):
+        """和顶部条同样的顺序；在设置里关掉的平台不列。"""
         now = time.time()
         provs = getattr(self.pet, "providers", {}) or {}
         active = {}
@@ -4487,7 +4531,7 @@ class OverviewPage(QWidget):
                 continue
             active[pid] = (p, st)
         strip = getattr(self.pet, "strip", None)
-        ids = strip.prefs.arrange(list(active)) if strip is not None else list(active)
+        ids = strip.prefs.visible(list(active)) if strip is not None else list(active)
         return [(pid, active[pid][0], active[pid][1]) for pid in ids if pid in active]
 
     def _action_for(self, pid, p, st):
@@ -4496,86 +4540,80 @@ class OverviewPage(QWidget):
             try:
                 from . import install_hooks
                 if not install_hooks.is_hooks_installed():
-                    return ("⚡ 一键连接 Claude Code", lambda: getattr(self.pet, "connect_claude_hooks", lambda: None)())
+                    return ("连接 Claude Code", lambda: getattr(self.pet, "connect_claude_hooks", lambda: None)())
             except Exception:
                 pass
-            return ("↻ 刷新额度", lambda: p.refresh(force=True))
+            return ("刷新", lambda: p.refresh(force=True))
         if kind in ("deepseek", "antigravity", "custom") or (
                 kind == "copilot" and st.get("error_kind") in ("login", "nokey", "key")):
-            return ("🔑 前往配置", lambda k=pid: self._on_open(k, "providers"))
-        return ("↻ 刷新", lambda: p.refresh(force=True))
+            return ("去配置", lambda: self._on_open(pid, "providers"))
+        return ("刷新", lambda: p.refresh(force=True))
 
-    def _refresh_spend_summary(self):
-        bits = []
-        usage = getattr(self.pet, "usage", None)
-        loc = getattr(usage, "local", None) if usage is not None else None
-        if isinstance(loc, dict) and loc.get("ready"):
-            td = loc.get("r1") or loc.get("today") or {}
-            wk = loc.get("r7") or loc.get("week") or {}
-            mo = loc.get("rmonth") or {}
-            c_today = float(td.get("cost") or 0.0)
-            t_today = int(td.get("tokens") or 0)
-            c_week = float(wk.get("cost") or 0.0)
-            t_week = int(wk.get("tokens") or 0)
-            c_mo = float(mo.get("cost") or 0.0)
-            if c_today > 0 or t_today > 0 or c_week > 0 or t_week > 0:
-                line = f"Claude  今日 {fmt_money(c_today)} ({fmt_tokens(t_today)}) · 7天 {fmt_money(c_week)} ({fmt_tokens(t_week)})"
-                if c_mo > 0:
-                    line += f" · 本月 {fmt_money(c_mo)}"
-                bits.append(line)
-        codex = getattr(self.pet, "codex", None)
-        cloc = getattr(codex, "local", None) if codex is not None else None
-        if isinstance(cloc, dict) and cloc.get("ready"):
-            ctd = cloc.get("r1") or {}
-            cwk = cloc.get("r7") or cloc.get("week") or {}
-            t1 = int(ctd.get("tokens") or 0)
-            t7 = int(cwk.get("tokens") or 0)
-            if t1 > 0 or t7 > 0:
-                bits.append(f"Codex  今日 {fmt_tokens(t1)} · 7天 {fmt_tokens(t7)}")
-        if bits:
-            self.spend_label.setText("\n".join(bits))
-            self.spend_box.show()
-        else:
-            self.spend_box.hide()
+    def _links_for(self, pid, p, st):
+        kind = st.get("panel") or (p.kind if p.kind in ("claude", "codex") else "providers")
+        text = "会话与统计 ›" if kind in ("claude", "codex") else "平台设置 ›"
+        return ((text, lambda: self._on_open(pid, kind)), ("刷新", lambda: p.refresh(force=True)))
+
+    def toggle(self, pid):
+        self.expanded_pid = "" if self.expanded_pid == pid else pid
+        self.refresh()
+
+    def expand(self, pid):
+        self.expanded_pid = pid or ""
+        self.refresh()
+
+    @staticmethod
+    def _state_sig(st):
+        return (
+            st.get("error"), st.get("name"),
+            tuple((w.get("label"), w.get("used"), w.get("balance"), w.get("unit"), w.get("level"), w.get("resets_at"),
+                   w.get("detail")) for w in (st.get("windows") or [])),
+        )
 
     def refresh(self):
-        self._refresh_spend_summary()
         items = self._ordered_states()
-        cols = 2 if (self._wide and len(items) >= 2) else 1
+        forecasts = self.meta().get("forecasts") or {}
         sig = (
-            cols,
             int(time.time() // 60),       # 倒计时和"几分钟前"要跟着走，额度没变也得一分钟重画一次
-            tuple(
-                (
-                    pid,
-                    st.get("error"),
-                    tuple((w.get("label"), w.get("used"), w.get("balance"), w.get("unit"), w.get("level"))
-                          for w in (st.get("windows") or [])[:2]),
-                )
-                for pid, _p, st in items
-            ),
+            self.expanded_pid,
+            tuple((pid, self._state_sig(st), forecasts.get(pid)) for pid, _p, st in items),
         )
         if sig == self._sig:
             return
         self._sig = sig
-        clear_layout(self.grid_lay)
+        focused, by_key = next(((r.pid, r.property("keyFocus")) for r in self.rows() if r.hasFocus()), ("", False))
+        clear_layout(self.list_lay)
         if not items:
-            box, bl = make_box()
-            bl.addWidget(make_label("暂无已启用的 AI 来源", "h"))
-            bl.addWidget(make_label("点击下方添加来源，或在设置中连接 Claude Code。", "sub", wrap=True))
-            if self._on_manage:
-                btn = QPushButton("＋ 添加额度来源")
-                btn.setObjectName("primary")
-                btn.setCursor(Qt.PointingHandCursor)
-                btn.clicked.connect(lambda _=False: self._on_manage())
-                bl.addWidget(btn)
-            self.grid_lay.addWidget(box, 0, 0)
-            return
-        for idx, (pid, p, st) in enumerate(items):
-            panel_kind = st.get("panel") or ("providers" if p.kind not in ("claude", "codex") else p.kind)
+            box = self._empty_box()
+            self.list_lay.addWidget(box)
+            box.show()
+        for pid, p, st in items:
             act = self._action_for(pid, p, st) if not (st.get("windows") or []) else None
-            card = _OverviewCard(pid, panel_kind, st, self._on_open, on_action=act)
-            self.grid_lay.addWidget(card, idx // cols, idx % cols)
+            row = _QuotaRow(pid, st, pid == self.expanded_pid, self.toggle, forecast=forecasts.get(pid) or "",
+                            action=act, links=self._links_for(pid, p, st))
+            self.list_lay.addWidget(row)
+            row.show()              # 还没显示的控件不算进排版高度，窗口会算矮
+            if pid == focused:
+                row.setFocus(Qt.TabFocusReason if by_key else Qt.MouseFocusReason)
+        self.layout_changed.emit()
+
+    def rows(self):
+        out = [self.list_lay.itemAt(i).widget() for i in range(self.list_lay.count())]
+        return [w for w in out if isinstance(w, _QuotaRow)]
+
+    def _empty_box(self):
+        box = QWidget()
+        bl = QVBoxLayout(box)
+        bl.setContentsMargins(10, 10, 10, 10)
+        bl.addWidget(make_label("还没有要显示的 AI 平台", "h"))
+        bl.addWidget(make_label("在设置里打开平台，或添加密钥。", "sub", wrap=True))
+        if self._on_manage:
+            btn = QPushButton("管理平台")
+            btn.setObjectName("primary")
+            btn.setCursor(Qt.PointingHandCursor)
+            btn.clicked.connect(lambda _=False: self._on_manage())
+            bl.addWidget(btn, 0, Qt.AlignLeft)
+        return box
 
 
 class _NoWheelFilter(QObject):
@@ -4667,6 +4705,7 @@ class SettingsPage(QWidget):
     """分组清晰的统一设置工作区：支持小卡片（顶部胶囊导航）与大窗口（左侧固定栏导航）无缝切换。"""
 
     SECTIONS = (
+        ("home",     "⚙ 常用设置", "⚙ 常用"),
         ("look",     "🎨 外观与皮肤", "🎨 外观"),
         ("wellness", "🌿 日常与健康", "🌿 日常"),
         ("pet",      "🐾 行为与动作", "🐾 行为"),
@@ -4678,6 +4717,10 @@ class SettingsPage(QWidget):
         ("news",     "✨ 新功能",     "✨ 新功能"),
     )
 
+    # 小窗里一次只看一组：从「更多」点进来，组内的分区用胶囊切换
+    GROUPS = (("look", "pet"), ("strip", "ai", "health"), ("wellness",), ("alerts", "system", "news"))
+    AI_SECTIONS = ("strip", "ai", "health")
+
     _PREVIEW_STATES = (
         ("idle", "待机"),
         ("thinking", "思考"),
@@ -4688,10 +4731,13 @@ class SettingsPage(QWidget):
         ("sleeping", "打盹"),
     )
 
-    def __init__(self, pet, on_toggle_mode=None, on_open_providers=None):
+    section_changed = Signal(str)
+
+    def __init__(self, pet, on_toggle_mode=None, on_open_providers=None, on_open_page=None):
         super().__init__()
         self.pet = pet
         self._on_toggle_mode = on_toggle_mode
+        self._on_open_page = on_open_page
         self._on_open_providers = on_open_providers
         self.setAcceptDrops(True)
         self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Expanding)
@@ -4699,7 +4745,7 @@ class SettingsPage(QWidget):
         self._slot_sig = None
         self._claude_connected = False
         self._wide = False
-        self._current_section = "look"
+        self._current_section = "home"
         self._setting_targets = {}
         self._flash_timer = None
         self._flash_widget = None
@@ -4725,7 +4771,7 @@ class SettingsPage(QWidget):
             pb.setCursor(Qt.PointingHandCursor)
             pb.clicked.connect(lambda _=False, k=key: self.select_section(k))
             self._pill_btns[key] = pb
-            pill_grid.addWidget(pb, idx // 4, idx % 4)
+            pill_grid.addWidget(pb, 0 if key == "home" else (idx - 1) // 4, 0 if key == "home" else (idx - 1) % 4)
         root.addWidget(self.pill_wrap)
 
         # ---- 主体行：宽屏左侧固定导航 + 右侧独立滚动内容区 ----
@@ -4779,6 +4825,7 @@ class SettingsPage(QWidget):
         root.addLayout(body_row, 1)
 
         self._section_index = {}
+        self._build_home_section()
         self._build_look_section()
         self._build_wellness_section()
         self._build_pet_section()
@@ -4794,7 +4841,7 @@ class SettingsPage(QWidget):
             for ctrl in self.findChildren(cls):
                 ctrl.setFocusPolicy(Qt.StrongFocus)
                 ctrl.installEventFilter(self._no_wheel)
-        self.select_section("look")
+        self.select_section("home")
 
     def _add_section_page(self, key):
         page = QWidget()
@@ -4814,6 +4861,147 @@ class SettingsPage(QWidget):
         b.setCursor(Qt.PointingHandCursor)
         b.clicked.connect(lambda _=False: fn())
         return b
+
+    # ---- 首页：一页放下常用的，其余收进「更多」 ----
+    def _build_home_section(self):
+        lay = self._add_section_page("home")
+        lay.setSpacing(12)
+
+        def group(title):
+            box = QVBoxLayout()
+            box.setSpacing(8)
+            box.addWidget(make_label(title, "h"))
+            lay.addLayout(box)
+            return box
+
+        def choices(parent, label, items):
+            row = QHBoxLayout()
+            row.setSpacing(6)
+            row.addWidget(make_label(label, "sub"))
+            row.addStretch(1)
+            btns = {}
+            for key, text, slot in items:
+                btns[key] = self._choice_btn(text, slot)
+                row.addWidget(btns[key])
+            parent.addLayout(row)
+            return btns
+
+        show = group("显示")
+        self.home_show_wrap = QWidget()
+        self.home_show_wrap.setAutoFillBackground(False)
+        show_lay = QVBoxLayout(self.home_show_wrap)
+        show_lay.setContentsMargins(0, 0, 0, 0)
+        self.home_show_btns = choices(show_lay, "在桌面上放", [
+            (k, text, lambda k=k: self._call("set_desktop_show", k))
+            for k, text in (("strip", "顶部条"), ("pet", "桌宠"), ("both", "都要"))])
+        show.addWidget(self.home_show_wrap)
+        self.home_theme_btns = choices(show, "主题", [
+            ("auto", "跟随系统", lambda: self._call("set_theme_auto", True)),
+            ("light", "浅色", lambda: self._set_light_dark(False)),
+            ("dark", "深色", lambda: self._set_light_dark(True))])
+
+        self.home_ai_title = group("AI 平台")
+        self.home_provider_lay = QVBoxLayout()
+        self.home_provider_lay.setSpacing(8)
+        self.home_ai_title.addLayout(self.home_provider_lay)
+        self._home_provider_sig = None
+
+        alerts = group("提醒")
+        self.chk_home_quota = self._toggle_chk("额度快用完时提醒我", "quota_alerts_on", "quota_alerts")
+        self.chk_home_task = self._toggle_chk("任务做完或等我确认时提醒我", "task_alerts_on", "task_alerts")
+        alerts.addWidget(self.chk_home_quota)
+        alerts.addWidget(self.chk_home_task)
+
+        more = group("更多")
+        more.setSpacing(2)
+        self.home_more_btns = {}
+        for key, text, slot in (
+            ("look", "桌宠与皮肤", lambda: self.select_section("look")),
+            ("strip", "顶部条、密钥与连接", lambda: self.select_section("strip")),
+            ("wellness", "喝水、久坐与专注", lambda: self._open_page("wellness")),
+            ("dashboard", "统计、同步与电脑状态", lambda: self._open_page("dashboard")),
+            ("alerts", "快捷键、备份与更新", lambda: self.select_section("alerts")),
+        ):
+            b = QPushButton(text)
+            b.setObjectName("linkRow")
+            b.setCursor(Qt.PointingHandCursor)
+            b.clicked.connect(lambda _=False, fn=slot: fn())
+            bl = QHBoxLayout(b)
+            bl.setContentsMargins(2, 0, 4, 0)
+            bl.addStretch(1)
+            arrow = make_label("›", "sub")
+            arrow.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+            bl.addWidget(arrow)
+            self.home_more_btns[key] = b
+            more.addWidget(b)
+        lay.addStretch(1)
+
+    def set_home_badge(self, on):
+        """有新版本或没看过的新功能时，「更多」里对应那一行带个点。"""
+        self._set_text(self.home_more_btns["alerts"], "快捷键、备份与更新" + (" •" if on else ""))
+
+    def _set_light_dark(self, dark):
+        """浅色 / 深色；用着玻璃主题的留在玻璃里换深浅。"""
+        glass = is_glass_theme(get_theme())
+        self._set_theme(("glass_dark" if dark else "glass_light") if glass else ("dark" if dark else "light"))
+
+    def _open_page(self, key):
+        if callable(self._on_open_page):
+            self._on_open_page(key)
+
+    def _toggle_home_provider(self, pid, on):
+        strip = getattr(self.pet, "strip", None)
+        if strip is not None:
+            strip._toggle_provider(pid, on)
+        self._last_refresh_snap = None
+        self.refresh()
+
+    def _refresh_home(self):
+        pet = self.pet
+        ai_on = bool(getattr(pet, "ai_mode_on", True))
+        strip = getattr(pet, "strip", None)
+        self.home_show_wrap.setVisible(ai_on and strip is not None)
+        where = pet.desktop_show() if callable(getattr(pet, "desktop_show", None)) else ""
+        for key, btn in self.home_show_btns.items():
+            self._set_checked(btn, key == where)
+        auto, dark = bool(getattr(pet, "theme_auto", False)), is_dark_theme(get_theme())
+        self._set_checked(self.home_theme_btns["auto"], auto)
+        self._set_checked(self.home_theme_btns["light"], not auto and not dark)
+        self._set_checked(self.home_theme_btns["dark"], not auto and dark)
+        low_fn = getattr(pet, "alert_low_pct", None)
+        low = float(low_fn("claude")) if callable(low_fn) else 20.0
+        self._set_text(self.chk_home_quota, f"额度低于 {low:.0f}% 时提醒我" if low > 0 else "额度快用完时提醒我")
+        self.chk_home_quota.setVisible(ai_on)
+        self.chk_home_task.setVisible(ai_on)
+        self._sync_chk(self.chk_home_quota, getattr(pet, "quota_alerts_on", True))
+        self._sync_chk(self.chk_home_task, getattr(pet, "task_alerts_on", True))
+        self.home_more_btns["strip"].setVisible(ai_on)
+        self._set_text(self.home_more_btns["dashboard"], "统计、同步与电脑状态" if ai_on else "电脑状态")
+
+        items = strip.ordered_active_providers() if (ai_on and hasattr(strip, "ordered_active_providers")) else []
+        sig = (ai_on, dark, tuple((pid, p.name, bool(vis)) for pid, p, vis in items))
+        if sig == self._home_provider_sig:
+            return
+        self._home_provider_sig = sig
+        clear_layout(self.home_provider_lay)
+        if not ai_on:
+            self.home_provider_lay.addWidget(make_label("现在是纯桌宠模式，不查 AI 额度。", "sub", wrap=True))
+            self.home_provider_lay.addWidget(self._btn("打开 AI 额度", lambda: self._call("set_ai_mode", True)),
+                                             0, Qt.AlignLeft)
+            return
+        from . import brand_icons
+        for pid, p, vis in items:
+            name = _clean_name(p.name)
+            c = QCheckBox(name)
+            c.setIcon(brand_icons.brand_qicon(getattr(p, "kind", "") or pid, 16, name=name, dark=dark))
+            c.setChecked(bool(vis))
+            c.toggled.connect(lambda on, i=pid: self._toggle_home_provider(i, bool(on)))
+            self.home_provider_lay.addWidget(c)
+        link = QPushButton("添加平台或密钥 ›")
+        link.setObjectName("linkBtn")
+        link.setCursor(Qt.PointingHandCursor)
+        link.clicked.connect(lambda _=False: self._open_providers_page())
+        self.home_provider_lay.addWidget(link, 0, Qt.AlignLeft)
 
     # ---- 分区 1：外观与皮肤 ----
     def _build_look_section(self):
@@ -5147,6 +5335,7 @@ class SettingsPage(QWidget):
         reset_all_btn = self._btn("🧭 重置全部窗口位置", lambda: self._call("reset_all_positions"))
         reset_all_btn.setToolTip("外接副屏拔掉导致找不到桌宠/面板/顶部条时，一键全部拉回主屏")
         pos_row.addWidget(reset_all_btn)
+        pos_row.addWidget(self._btn("今日摘要", lambda: self._call("show_stats")))
         pos_row.addStretch(1)
         bb.addLayout(pos_row)
         lay.addWidget(beh_box)
@@ -5183,8 +5372,8 @@ class SettingsPage(QWidget):
         self.chk_strip_hide = self._chk("贴边自动收起", self._on_strip_auto_hide)
         self.chk_strip_cd = self._chk("显示重置时间", self._on_strip_countdown)
         self.chk_strip_cd.setToolTip("在圆环旁与详情浮层中显示下次重置倒计时和具体时刻（如 ↻ 2:10 · 15:30）")
-        self.chk_strip_names = self._chk("圆环显示平台名", self._on_strip_names)
-        self.chk_strip_names.setToolTip("在灵动圆环旁同时显示短平台名称（如 Claude 80%）")
+        self.chk_strip_names = self._chk("显示平台名", self._on_strip_names)
+        self.chk_strip_names.setToolTip("在数字旁同时显示短平台名称（如 Claude 80%）")
         self.chk_strip_today = self._chk("今日用量", self._on_strip_today)
         self.chk_strip_sess = self._chk("活跃会话", self._on_strip_sessions)
         sg.addWidget(self.chk_strip, 0, 0)
@@ -5198,6 +5387,9 @@ class SettingsPage(QWidget):
         style_row = QHBoxLayout()
         style_row.setSpacing(6)
         style_row.addWidget(make_label("样式", "sub"))
+        self.strip_simple_btn = self._choice_btn("简洁", lambda: self._on_strip_style("simple"))
+        self.strip_simple_btn.setToolTip("每家只显示一个数字，快用完时变色并显示倒计时")
+        style_row.addWidget(self.strip_simple_btn)
         self.strip_ring_btn = self._choice_btn("◎ 灵动圆环", lambda: self._on_strip_style("ring"))
         self.strip_classic_btn = self._choice_btn("▬ 经典细条", lambda: self._on_strip_style("classic"))
         style_row.addWidget(self.strip_ring_btn)
@@ -5759,7 +5951,7 @@ class SettingsPage(QWidget):
     def jump_to_setting(self, section_key, target_key=""):
         """从「新功能」条目直达对应设置分区，滚动定位并闪烁高亮目标开关。"""
         ai_on = bool(getattr(self.pet, "ai_mode_on", True))
-        if not ai_on and section_key in ("strip", "ai", "health"):
+        if not ai_on and section_key in self.AI_SECTIONS:
             section_key = "wellness"
             target_key = "ai_mode"
         self.select_section(section_key)
@@ -5807,6 +5999,9 @@ class SettingsPage(QWidget):
         if key not in self._section_index:
             return
         self._current_section = key
+        for i in range(self.section_stack.count()):     # 高度只跟当前分区走，短的分区下面不留一大段空白
+            tall = QSizePolicy.Preferred if i == self._section_index[key] else QSizePolicy.Ignored
+            self.section_stack.widget(i).setSizePolicy(QSizePolicy.Ignored, tall)
         self.section_stack.setCurrentIndex(self._section_index[key])
         for k, b in self._pill_btns.items():
             b.setChecked(k == key)
@@ -5817,8 +6012,21 @@ class SettingsPage(QWidget):
         if key == "news":
             self._call("mark_whats_new_seen")
             self._sync_news_badge(False)
+        self._sync_pills()
         self.content_scroll.verticalScrollBar().setValue(0)
         self.content_scroll.sync_width()
+        self.section_changed.emit(key)
+
+    def _sync_pills(self):
+        """小窗的胶囊只列当前这一组；一组只有一个分区时整行不显示。"""
+        group = next((g for g in self.GROUPS if self._current_section in g), ())
+        ai_on = bool(getattr(self.pet, "ai_mode_on", True))
+        shown = [k for k in group if ai_on or k not in self.AI_SECTIONS]
+        for key, btn in self._pill_btns.items():
+            btn.setVisible(key in shown)
+        for key, btn in self._side_btns.items():
+            btn.setVisible(ai_on or key not in self.AI_SECTIONS)
+        self.pill_wrap.setVisible(not self._wide and len(shown) > 1)
 
     def _sync_news_badge(self, unseen):
         has_dot = bool(unseen)
@@ -5833,7 +6041,7 @@ class SettingsPage(QWidget):
         w = bool(wide)
         self._wide = w
         self.nav_side.setVisible(w)
-        self.pill_wrap.setVisible(not w)
+        self._sync_pills()
         self.mode_compact_btn.setChecked(not w)
         self.mode_wide_btn.setChecked(w)
         self.content_scroll.sync_width()
@@ -6264,6 +6472,7 @@ class SettingsPage(QWidget):
              tuple(sp.order), len(sp.hidden)) if sp is not None else None,
             tuple(wp.items()) if wp is not None else None,
         )
+        self._refresh_home()
         if getattr(self, "_last_refresh_snap", None) == snap:
             if self._current_section == "ai":
                 self._refresh_claude_status()
@@ -6349,17 +6558,21 @@ class SettingsPage(QWidget):
             st_dock = getattr(strip.prefs, "dock", "top")
             self._set_enabled(self.strip_ring_btn, True)
             self._set_enabled(self.strip_classic_btn, True)
+            self._set_checked(self.strip_simple_btn, st_style == "simple")
             self._set_checked(self.strip_ring_btn, st_style == "ring")
             self._set_checked(self.strip_classic_btn, st_style == "classic")
-            is_ring = st_style == "ring"
-            self._set_enabled(self.strip_dock_top, is_ring)
-            self._set_enabled(self.strip_dock_right, is_ring)
-            self._set_enabled(self.strip_dock_left, is_ring)
+            is_simple = st_style == "simple"
+            self._set_enabled(self.chk_strip_today, not is_simple)
+            self._set_enabled(self.chk_strip_sess, not is_simple)
+            can_dock = is_simple or st_style == "ring"
+            self._set_enabled(self.strip_dock_top, can_dock)
+            self._set_enabled(self.strip_dock_right, can_dock)
+            self._set_enabled(self.strip_dock_left, can_dock)
             self._set_checked(self.strip_dock_top, st_dock == "top")
             self._set_checked(self.strip_dock_right, st_dock == "right")
             self._set_checked(self.strip_dock_left, st_dock == "left")
             st_size = getattr(strip.prefs, "size", "sm")
-            is_top_or_classic = (not is_ring) or (st_dock == "top")
+            is_top_or_classic = is_simple or not can_dock or st_dock == "top"
             self._set_enabled(self.strip_size_sm, is_top_or_classic)
             self._set_enabled(self.strip_size_md, is_top_or_classic)
             self._set_enabled(self.strip_size_lg, is_top_or_classic)
@@ -6373,14 +6586,10 @@ class SettingsPage(QWidget):
         self._set_checked(self.ai_mode_pure_btn, not ai_on)
         if getattr(self, "_ai_nav_vis", None) != ai_on:
             self._ai_nav_vis = ai_on
-            for k in ("strip", "ai", "health"):
-                if k in self._pill_btns:
-                    self._pill_btns[k].setVisible(ai_on)
-                if k in self._side_btns:
-                    self._side_btns[k].setVisible(ai_on)
+            self._sync_pills()
             if hasattr(self, "sync_nav_btn"):
                 self.sync_nav_btn.setVisible(ai_on)
-        if not ai_on and self._current_section in ("strip", "ai", "health"):
+        if not ai_on and self._current_section in self.AI_SECTIONS:
             self.select_section("wellness")
 
         w = getattr(pet, "wellness", None)
@@ -6588,8 +6797,8 @@ class UsagePanel(QWidget):
         self._bound_providers = []
         self._moved_manually = False
         self._provider_pid = ""          # 外部来源单页模式下当前选中的 pid
-        self._bar_sig = None
-        self.provider_buttons = {}       # key -> QPushButton
+        self._home_pos = None            # 首页想待的位置；内容变高被屏幕边挤开后，变矮了还能回来
+        self._from_settings = False      # 这一页是从设置点进来的，返回时回设置
         self._scroll_areas = []
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.Tool | Qt.WindowStaysOnTopHint)
         self.setAttribute(Qt.WA_TranslucentBackground, True)
@@ -6617,65 +6826,47 @@ class UsagePanel(QWidget):
         lay.setContentsMargins(16, 12, 10, 12)
         lay.setSpacing(8)
 
-        top = QHBoxLayout()
+        self.head_wrap = QWidget()
+        self.head_wrap.setAutoFillBackground(False)
+        top = QHBoxLayout(self.head_wrap)
+        top.setContentsMargins(0, 0, 0, 0)
         top.setSpacing(2)
-        self.brand = make_label("🐾 Usage Pet", "title")
-        top.addWidget(self.brand)
+        self.back_button = self._icon_button("‹ 返回", "返回上一页", self.go_back)
+        top.addWidget(self.back_button)
+        self.title_label = make_label("", "title")
+        top.addWidget(self.title_label)
         self.plan = make_label("", "chip")
         self.plan.hide()
         top.addWidget(self.plan)
         top.addStretch(1)
-
-        def _nav_icon(glyph, tip, slot):
-            b = QPushButton(glyph)
-            b.setObjectName("iconTab")
-            b.setCheckable(True)
-            b.setToolTip(tip)
-            b.setCursor(Qt.PointingHandCursor)
-            b.clicked.connect(lambda _=False: slot())
-            return b
-
-        def _nav_chip(label, tip, slot):
-            b = QPushButton(label)
-            b.setObjectName("navChip")
-            b.setCheckable(True)
-            b.setToolTip(tip)
-            b.setCursor(Qt.PointingHandCursor)
-            b.clicked.connect(lambda _=False: slot())
-            return b
-
-        self.settings_button = _nav_icon("⚙", "设置与更新", self.show_settings)
+        self.settings_button = self._icon_button("⚙", "设置", self.show_settings)
         top.addWidget(self.settings_button)
-        self.theme_button = self._icon_button(self._theme_glyph(get_theme()), "切换主题风格（浅粉 / 暗夜 / 玻璃深 / 玻璃浅）", self._toggle_theme)
-        top.addWidget(self.theme_button)
         self.mode_button = self._icon_button("大窗", "切换大窗口 / 小卡片", self.toggle_panel_mode)
         top.addWidget(self.mode_button)
         top.addWidget(self._icon_button("↻", "刷新", self._refresh_now))
         top.addWidget(self._icon_button("×", "关闭（Esc）", self.hide))
-        lay.addLayout(top)
+        lay.addWidget(self.head_wrap)
 
-        # ---- 清晰的文字导航栏（替代难以辨认的纯符号图标） ----
-        nav_row = QHBoxLayout()
+        # ---- 统计 / 同步 / 电脑：设置「更多」里的同一项，进来以后横着切 ----
+        self.nav_wrap = QWidget()
+        self.nav_wrap.setAutoFillBackground(False)
+        nav_row = QHBoxLayout(self.nav_wrap)
         nav_row.setContentsMargins(0, 0, 0, 0)
         nav_row.setSpacing(4)
-        self.overview_button = _nav_chip("总览", "全部 AI 额度与余额总览", self.show_overview)
-        self.dashboard_button = _nav_chip("统计", "跨平台统一用量统计看板", self.show_dashboard)
-        self.wellness_button = _nav_chip("日常", "喝水打卡 / 站立倒计时 / 专注 / 待办与陪伴", self.show_wellness)
-        self.system_button = _nav_chip("电脑", "CPU / 内存 / 显卡实时状态", self.show_system)
-        self.devices_button = _nav_chip("同步", "多设备局域网用量同步", self.show_devices)
-        for nb in (self.overview_button, self.dashboard_button, self.wellness_button, self.system_button, self.devices_button):
-            nav_row.addWidget(nb, 1)
-        lay.addLayout(nav_row)
 
-        # ---- 统一来源图标栏：每个已开启的 AI 来源平级占一个标签，点「＋ 平台」进统一总开关 ----
-        self.provider_bar_wrap = QWidget()
-        self.provider_bar_wrap.setAutoFillBackground(False)
-        self.provider_bar_lay = QHBoxLayout(self.provider_bar_wrap)
-        self.provider_bar_lay.setContentsMargins(0, 0, 0, 0)
-        self.provider_bar_lay.setSpacing(4)
-        self.providers = QButtonGroup(self)
-        self.providers.setExclusive(True)
-        lay.addWidget(self.provider_bar_wrap)
+        def _nav_chip(label, slot):
+            b = QPushButton(label)
+            b.setObjectName("navChip")
+            b.setCheckable(True)
+            b.setCursor(Qt.PointingHandCursor)
+            b.clicked.connect(lambda _=False: self._keep_back(slot))
+            nav_row.addWidget(b, 1)
+            return b
+
+        self.dashboard_button = _nav_chip("统计", self.show_dashboard)
+        self.devices_button = _nav_chip("同步", self.show_devices)
+        self.system_button = _nav_chip("电脑", self.show_system)
+        lay.addWidget(self.nav_wrap)
 
         self.tabs_bar = QWidget()
         self.tabs_bar.setAutoFillBackground(False)
@@ -6694,26 +6885,25 @@ class UsagePanel(QWidget):
         self.tabs.idClicked.connect(self._switch)
         lay.addWidget(self.tabs_bar)
 
-        self.extra_header = make_label("", "h")
-        self.extra_header.hide()
-        lay.addWidget(self.extra_header)
-
         self.stack = QStackedWidget()
         self.page_keys = [('claude', 'quota'), ('claude', 'sessions'), ('claude', 'stats'),
                           ('codex', 'quota'), ('codex', 'sessions'), ('codex', 'stats'), ('system', 'system'),
                           ('devices', 'devices'), ('providers', 'providers'), ('settings', 'settings'),
                           ('overview', 'overview'), ('dashboard', 'dashboard'), ('wellness', 'wellness')]
         self.settings_page = SettingsPage(
-            pet, on_toggle_mode=self.set_panel_mode, on_open_providers=lambda: self.show_providers("")
+            pet, on_toggle_mode=self.set_panel_mode,
+            on_open_providers=lambda: self._open_from_settings(lambda: self.show_providers("")),
+            on_open_page=self._open_settings_page,
         )
+        self.settings_page.section_changed.connect(self._sync_chrome)
         self.devices_page = DevicesPage(hub, pet)
         self.overview_page = OverviewPage(
             pet, self.open_provider_from_overview,
             on_manage=lambda: self.show_providers(""),
-            on_dashboard=self.show_dashboard,
         )
+        self.overview_page.layout_changed.connect(self._fit_home)
         self.dashboard_page = UnifiedStatsPage(hub, pet)
-        self.providers_page = ProvidersPage(pet, on_focus_lost=lambda: self.show_providers(""))
+        self.providers_page = ProvidersPage(pet, on_focus_lost=lambda: self._keep_back(lambda: self.show_providers("")))
         self.wellness_page = WellnessPage(
             pet,
             on_open_settings=lambda: (self.show_settings(), self.settings_page.select_section("wellness")),
@@ -6727,9 +6917,11 @@ class UsagePanel(QWidget):
                 # SettingsPage 自带左侧固定导航/顶部胶囊 + 右侧独立滚动区，直接放进 stack 避免双层滚动条
                 page.setAutoFillBackground(False)
                 self._scroll_areas.append(page.content_scroll)
+                page.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
                 self.stack.addWidget(page)
                 continue
             scroll = _FitScrollArea()
+            scroll.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)     # 别的页再高也不撑大首页
             scroll.setWidgetResizable(True)
             scroll.setFrameShape(QFrame.NoFrame)
             scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -6755,7 +6947,26 @@ class UsagePanel(QWidget):
             for inp in self.findChildren(cls):
                 inp.installEventFilter(self)
 
-        foot = QHBoxLayout()
+        self.home_foot = QWidget()
+        self.home_foot.setAutoFillBackground(False)
+        home_row = QHBoxLayout(self.home_foot)
+        home_row.setContentsMargins(10, 0, 0, 0)
+        home_row.setSpacing(2)
+        self.today_button = QPushButton("")
+        self.today_button.setObjectName("linkBtn")
+        self.today_button.setToolTip("打开统计")
+        self.today_button.setCursor(Qt.PointingHandCursor)
+        self.today_button.clicked.connect(lambda _=False: self.show_dashboard())
+        home_row.addWidget(self.today_button)
+        home_row.addStretch(1)
+        self.home_settings_button = self._icon_button("⚙", "设置", self.show_settings)
+        home_row.addWidget(self.home_settings_button)
+        home_row.addWidget(self._icon_button("×", "关闭（Esc）", self.hide))
+        lay.addWidget(self.home_foot)
+
+        self.foot_wrap = QWidget()
+        self.foot_wrap.setAutoFillBackground(False)
+        foot = QHBoxLayout(self.foot_wrap)
         foot.setContentsMargins(0, 0, 0, 0)
         foot.setSpacing(4)
         self.status = make_label("", "tiny", wrap=True)
@@ -6764,12 +6975,13 @@ class UsagePanel(QWidget):
         grip.setFixedSize(14, 14)
         grip.setToolTip("拖动调整面板大小")
         foot.addWidget(grip, 0, Qt.AlignRight | Qt.AlignBottom)
-        lay.addLayout(foot)
+        lay.addWidget(self.foot_wrap)
 
         self._switching_mode = False
         saved_mode = str(pet.settings.value("panel_mode", "compact") or "compact")
         self.panel_mode = "wide" if saved_mode == "wide" else "compact"
-        self._apply_mode_size(reposition=False)
+        self._was_home = None
+        self._auto_size = QSize()
         self._drag = None
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.refresh)
@@ -6782,8 +6994,7 @@ class UsagePanel(QWidget):
         pet.codex.status_changed.connect(self._on_data)
         pet.codex.stats_changed.connect(self._on_data)
         self.bind_providers()
-        self.select_provider(self.provider)
-        self.sync_ai_mode()
+        self.show_home()
         avail = getattr(pet, "_available_update", None)
         if avail and avail.get("has_update"):
             self.set_update_badge(True, avail.get("tag") or f"v{avail.get('latest', '')}")
@@ -6805,7 +7016,51 @@ class UsagePanel(QWidget):
         def_h = max(560, min(720, int(area.height() * 0.82), max_h))
         return def_w, def_h, max_w, max_h
 
+    def _is_home(self):
+        return self.section == "overview"
+
+    def _move_inside(self, pos):
+        """挪到 pos，超出屏幕的部分收回来。"""
+        screen = QGuiApplication.screenAt(pos + QPoint(self.width() // 2, 20)) or self.screen()
+        area = screen.availableGeometry() if screen is not None else self._screen_area()
+        x = max(area.left(), min(pos.x(), area.right() - self.width()))
+        y = max(area.top(), min(pos.y(), area.bottom() - self.height()))
+        self.move(int(x), int(y))
+
+    def _resize_auto(self, w, h):
+        """程序自己改的大小，不当成用户拖出来的去保存（Windows 上尺寸事件可能晚到）。"""
+        self._auto_size = QSize(int(w), int(h))
+        self.resize(self._auto_size)
+
+    def _fit_home(self):
+        """首页的窗口跟着清单走：有几行就多高，超过屏幕才出滚动条。"""
+        if not self._is_home():
+            return
+        lay = self.card.layout()
+        outer, inner = self._outer_lay.contentsMargins(), lay.contentsMargins()
+        frame = self.card.height() - self.card.contentsRect().height()
+        page = self.overview_page
+        width = HOME_W - frame - inner.left() - inner.right() - 6
+        plan = page.layout()
+        plan.activate()
+        body = plan.heightForWidth(width) if plan.hasHeightForWidth() else plan.sizeHint().height()
+        height = (body + self.home_foot.sizeHint().height() + lay.spacing() + frame
+                  + inner.top() + inner.bottom() + outer.top() + outer.bottom())
+        height = min(height, self._screen_area().height() - 40)
+        self._switching_mode = True
+        try:
+            self.setMinimumSize(300, 100)
+            self._resize_auto(HOME_W + outer.left() + outer.right(), int(height))
+        finally:
+            self._switching_mode = False
+        if self._home_pos is not None:
+            self._move_inside(self._home_pos)
+
     def _apply_mode_size(self, reposition=False):
+        if self._is_home():
+            self._fit_home()
+            self._sync_responsive()
+            return
         area = self._screen_area()
         self._switching_mode = True
         try:
@@ -6815,7 +7070,7 @@ class UsagePanel(QWidget):
                 h = int(self.pet.settings.value("panel_wide_h", def_h) or def_h)
                 w = max(780, min(w, max_w))
                 h = max(560, min(h, max_h))
-                self.resize(w, h)
+                self._resize_auto(w, h)
                 self.mode_button.setText("小窗")
                 self.mode_button.setToolTip("切回小卡片模式")
                 if reposition:
@@ -6841,9 +7096,11 @@ class UsagePanel(QWidget):
             else:
                 pw = max(360, min(640, int(self.pet.settings.value("panel_w", 412) or 412)))
                 ph = max(480, min(area.height() - 20, int(self.pet.settings.value("panel_h", 640) or 640)))
-                self.resize(pw, ph)
+                self._resize_auto(pw, ph)
+                if self._home_pos is not None:
+                    self._move_inside(self._home_pos)
                 self.mode_button.setText("大窗")
-                self.mode_button.setToolTip("切换大窗口（宽屏设置与总览）")
+                self.mode_button.setToolTip("切换大窗口")
                 if reposition:
                     sx = self.pet.settings.value("panel_x", None)
                     sy = self.pet.settings.value("panel_y", None)
@@ -6857,6 +7114,7 @@ class UsagePanel(QWidget):
                                           max(sa.top(), min(py, sa.bottom() - ph)))
                         except (TypeError, ValueError):
                             pass
+            self.setMinimumSize(360, 480)       # 放在改大小之后，免得先被撑到最小尺寸又被记下来
         finally:
             self._switching_mode = False
         self._sync_responsive()
@@ -6869,12 +7127,8 @@ class UsagePanel(QWidget):
                 fn(wide)
         if hasattr(self, "settings_page"):
             self.settings_page.set_wide(wide)
-        if hasattr(self, "overview_page"):
-            self.overview_page.set_wide(wide)
         if hasattr(self, "dashboard_page"):
             self.dashboard_page.set_wide(wide)
-        if hasattr(self, "provider_bar_lay"):
-            self._rebuild_provider_bar()
         self._sync_scroll_widths()
 
     def set_panel_mode(self, mode):
@@ -6896,21 +7150,19 @@ class UsagePanel(QWidget):
 
     def set_update_badge(self, has_update, tag="", has_news=False):
         show_dot = bool(has_update or has_news)
-        self.settings_button.setText("⚙•" if show_dot else "⚙")
         if has_update and tag:
             tip = f"发现新版本 {tag} · 点击查看并更新"
         elif has_news:
             tip = "有未读新功能亮点 · 点击查看"
         else:
-            tip = "设置与更新"
-        self.settings_button.setToolTip(tip)
-        self.settings_button.setProperty("hasUpdate", show_dot)
-        self.settings_button.style().unpolish(self.settings_button)
-        self.settings_button.style().polish(self.settings_button)
-
-    @staticmethod
-    def _theme_glyph(theme):
-        return {"light": "☀", "dark": "☾", "glass_dark": "◈", "glass_light": "◇"}.get(theme, "☾")
+            tip = "设置"
+        for btn in (self.settings_button, self.home_settings_button):
+            btn.setText("⚙•" if show_dot else "⚙")
+            btn.setToolTip(tip)
+            btn.setProperty("hasUpdate", show_dot)
+            btn.style().unpolish(btn)
+            btn.style().polish(btn)
+        self.settings_page.set_home_badge(show_dot)
 
     def _sync_win_glass(self):
         t = get_theme()
@@ -6940,12 +7192,8 @@ class UsagePanel(QWidget):
             else:
                 self._outer_lay.setContentsMargins(14, 14, 14, 14)
         self.setStyleSheet(panel_qss(t))
-        self.theme_button.setText(self._theme_glyph(t))
-        self.theme_button.setToolTip(f"当前：{THEME_LABELS.get(t, t)} · 点击切换风格")
         # 主题切换时刷新单色官方图标（OpenAI / Copilot / Cursor / Kimi 在深色下用反白版、浅色下用深黑版）
         from . import brand_icons
-        self._bar_sig = None
-        self._rebuild_provider_bar()
         if hasattr(self, "providers_page"):
             pp = self.providers_page
             pp.codex_on.setIcon(brand_icons.brand_qicon("codex", 15))
@@ -6973,90 +7221,6 @@ class UsagePanel(QWidget):
         QTimer.singleShot(0, self._sync_win_glass)
         self.update()
 
-    def _toggle_theme(self):
-        nxt = next_theme(get_theme())
-        if hasattr(self.pet, "set_theme_mode"):
-            self.pet.set_theme_mode(nxt)
-        else:
-            self.apply_theme(nxt)
-
-    def _provider_bar_entries(self):
-        entries = [("claude", "claude", "✳", "Claude", "Claude 额度 / 会话 / 统计")]
-        if bool(getattr(self.pet, "codex_on", True)):
-            entries.append(("codex", "codex", "◎", "Codex", "Codex 额度 / 会话 / 统计"))
-        for p in getattr(self.pet, "providers", {}).values():
-            if p.kind in ("claude", "codex"):
-                continue
-            raw_name = (getattr(p, "name", "") or p.pid).replace(" (AG)", "").strip()
-            entries.append((p.pid, p.kind, getattr(p, "icon", "◈"), raw_name, f"{p.name}（点击查看与设置）"))
-        return entries
-
-    def _rebuild_provider_bar(self):
-        entries = self._provider_bar_entries()
-        wide = self.width() >= 680
-        sig = (wide, tuple((k, kind, icon, label) for k, kind, icon, label, _ in entries))
-        if sig == self._bar_sig:
-            self._sync_provider_bar_checked()
-            return
-        self._bar_sig = sig
-        for b in list(self.providers.buttons()):
-            self.providers.removeButton(b)
-        clear_layout(self.provider_bar_lay)
-        self.provider_buttons = {}
-
-        from . import brand_icons
-        n = len(entries)
-        for key, kind, icon, label, tip in entries:
-            if wide:
-                text = clip(label, 12)
-            elif n <= 3:
-                text = clip(label, 8)
-            elif n <= 6:
-                short_map = {"DeepSeek": "DS", "OpenRouter": "OR", "Copilot": "CP"}
-                text = short_map.get(label, clip(label, 6))
-            else:
-                text = ""
-            b = QPushButton(text)
-            b.setObjectName("providerTab")
-            b.setProperty("kind", kind)
-            b.setIcon(brand_icons.brand_qicon(kind, 15, name=label))
-            b.setIconSize(QSize(14, 14))
-            b.setCheckable(True)
-            b.setMinimumWidth(0)
-            b.setToolTip(tip)
-            b.setCursor(Qt.PointingHandCursor)
-            if key in ("claude", "codex"):
-                b.clicked.connect(lambda _=False, k=key: self.select_provider(k))
-            else:
-                b.clicked.connect(lambda _=False, k=key: self.show_providers(k))
-            self.providers.addButton(b)
-            self.provider_bar_lay.addWidget(b, 1)
-            self.provider_buttons[key] = b
-
-        plus = QPushButton("＋ 平台" if (wide or n <= 3) else "＋")
-        plus.setObjectName("providerTab")
-        plus.setProperty("kind", "manage")
-        plus.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
-        plus.setCheckable(True)
-        plus.setToolTip("AI 平台总开关、密钥配置与自定义接口")
-        plus.setCursor(Qt.PointingHandCursor)
-        plus.clicked.connect(lambda _=False: self.show_providers(""))
-        self.providers.addButton(plus)
-        self.provider_bar_lay.addWidget(plus, 0)
-        self.provider_buttons["__manage__"] = plus
-        self._sync_provider_bar_checked()
-
-    def _sync_provider_bar_checked(self):
-        target = None
-        if self.section in ("quota", "sessions", "stats"):
-            target = self.provider
-        elif self.section == "providers":
-            target = self._provider_pid if self._provider_pid in self.provider_buttons else "__manage__"
-        self.providers.setExclusive(False)
-        for key, b in self.provider_buttons.items():
-            b.setChecked(key == target)
-        self.providers.setExclusive(True)
-
     def bind_providers(self):
         for p in self._bound_providers:
             try:
@@ -7072,7 +7236,6 @@ class UsagePanel(QWidget):
                 self._bound_providers.append(p)
             except Exception:
                 pass
-        self._rebuild_provider_bar()
 
     def _icon_button(self, text, tip, slot):
         btn = QPushButton(text)
@@ -7156,72 +7319,117 @@ class UsagePanel(QWidget):
         self.sections[provider] = section
         self.pet.settings.setValue('panel_provider', provider)
         self.pet.settings.setValue('panel_section_' + provider, section)
-        self._rebuild_provider_bar()
         self.tabs.button(('quota', 'sessions', 'stats').index(section)).setChecked(True)
-        self.tabs_bar.show()
-        self.extra_header.hide()
-        self.overview_button.setChecked(False)
-        self.dashboard_button.setChecked(False)
-        self.wellness_button.setChecked(False)
-        self.system_button.setChecked(False)
-        self.devices_button.setChecked(False)
-        self.settings_button.setChecked(False)
         self.stack.setCurrentIndex(self.page_keys.index((provider, section)))
+        self._from_settings = False
+        self._sync_chrome()
         self.info.set_active(False)
         self.refresh()
 
-    _EXTRA_TITLES = {
-        "overview": "全部 AI 额度总览",
-        "dashboard": "跨平台统一统计",
-        "wellness": "日常健康与陪伴",
-        "system": "电脑硬件状态",
-        "devices": "多设备同步",
-        "providers": "AI 平台总开关与接口管理",
-        "settings": "设置与更新",
-    }
+    _TITLES = {"dashboard": "统计", "wellness": "日常", "system": "电脑", "devices": "同步",
+               "providers": "AI 平台", "settings": "设置"}
+    _NAV_SECTIONS = ("dashboard", "devices", "system")
+
+    def _title(self):
+        if self.section in ('quota', 'sessions', 'stats'):
+            return self.provider.capitalize()
+        if self.section == "providers" and self._provider_pid:
+            p = getattr(self.pet, "providers", {}).get(self._provider_pid)
+            if p is not None:
+                return _clean_name(getattr(p, "name", "") or self._provider_pid)
+        if self.section == "settings":
+            key = self.settings_page._current_section
+            if key != "home":
+                full = next((label for k, label, _short in self.settings_page.SECTIONS if k == key), "")
+                return full.split(" ", 1)[-1] or "设置"
+        return self._TITLES.get(self.section, "")
+
+    def _root_section(self):
+        """返回的尽头：平时是额度清单，纯桌宠模式是「日常」。"""
+        return "overview" if bool(getattr(self.pet, "ai_mode_on", True)) else "wellness"
+
+    def _sync_chrome(self, _=None):
+        """按当前页决定显示哪些外框：首页只有清单和页脚，其余页有返回、标题和自己的标签。"""
+        home, ai_on = self._is_home(), self._root_section() == "overview"
+        root = self.section == self._root_section()
+        self.head_wrap.setVisible(not home)
+        self.foot_wrap.setVisible(not home)
+        self.home_foot.setVisible(home)
+        self.back_button.setVisible(not root)
+        self.settings_button.setVisible(root and not home)
+        self.title_label.setText(self._title())
+        self.tabs_bar.setVisible(self.section in ('quota', 'sessions', 'stats'))
+        self.nav_wrap.setVisible(ai_on and self.section in self._NAV_SECTIONS)
+        for key, btn in (("dashboard", self.dashboard_button), ("devices", self.devices_button),
+                         ("system", self.system_button)):
+            btn.setChecked(self.section == key)
+        if self._was_home != home:
+            self._was_home = home
+            self._apply_mode_size(reposition=self.panel_mode == "wide" and self.isVisible())
+
+    def go_back(self):
+        if self.section == "settings" and self.settings_page._current_section != "home":
+            self.settings_page.select_section("home")
+        elif self._from_settings and self.section != "settings":
+            self._show_extra("settings")
+        else:
+            self.show_home()
+
+    def _open_from_settings(self, slot):
+        slot()
+        self._from_settings = True
+
+    def _keep_back(self, slot):
+        """同一组里横着切换时，返回的去处不变。"""
+        back = self._from_settings
+        slot()
+        self._from_settings = back
+
+    def _open_settings_page(self, key):
+        if key == "dashboard" and self._root_section() != "overview":
+            key = "system"
+        self._open_from_settings({"wellness": self.show_wellness, "system": self.show_system}.get(
+            key, self.show_dashboard))
 
     def sync_ai_mode(self):
-        """根据 pet.ai_mode_on 动态显示/隐藏 AI 专属导航栏，纯桌宠模式下直达清爽「日常」页。"""
+        """AI 额度模式开关变了：首页在额度清单和「日常」之间换。"""
         ai_on = bool(getattr(self.pet, "ai_mode_on", True))
-        self.overview_button.setVisible(ai_on)
-        self.dashboard_button.setVisible(ai_on)
-        self.devices_button.setVisible(ai_on)
-        self.provider_bar_wrap.setVisible(ai_on)
-        if not ai_on:
-            self.tabs_bar.hide()
-            if self.section not in ("wellness", "system", "settings"):
-                self.show_wellness()
+        if (ai_on and self.section == "wellness") or (not ai_on and self.section not in ("wellness", "system", "settings")):
+            self.show_home()
         if hasattr(self, "settings_page"):
             self.settings_page.refresh()
+        self._sync_chrome()
 
-    def _show_extra(self, key, show_title=True):
+    def _show_extra(self, key):
         self.section = key
-        self._rebuild_provider_bar()
         self.tabs.setExclusive(False)
         for b in self.tabs.buttons():
             b.setChecked(False)
         self.tabs.setExclusive(True)
-        self.tabs_bar.hide()
-        if show_title:
-            self.extra_header.setText(self._EXTRA_TITLES.get(key, ""))
-            self.extra_header.show()
-        else:
-            self.extra_header.hide()
         self.stack.setCurrentIndex(self.page_keys.index((key, key)))
-        self.overview_button.setChecked(key == 'overview')
-        self.dashboard_button.setChecked(key == 'dashboard')
-        self.wellness_button.setChecked(key == 'wellness')
-        self.system_button.setChecked(key == 'system')
-        self.devices_button.setChecked(key == 'devices')
-        self.settings_button.setChecked(key == 'settings')
+        self._from_settings = False
+        self._sync_chrome()
         self.info.set_active(self.isVisible() and key == 'system')
         self.refresh()
         QTimer.singleShot(0, self._sync_scroll_widths)
+
+    def show_home(self, expand=None):
+        """回到首页。expand 是要展开的那一家，None 表示保持原样。"""
+        if self._root_section() == "wellness":
+            self.show_wellness()
+            return
+        self.show_overview()
+        if expand is not None:
+            self.overview_page.expand(expand)
+
+    def is_showing_provider(self, pid):
+        return self._is_home() and self.overview_page.expanded_pid == pid
 
     def show_overview(self):
         self._provider_pid = ""
         self.overview_page._sig = None
         self._show_extra('overview')
+        self.overview_page.refresh()
 
     def show_dashboard(self):
         self._provider_pid = ""
@@ -7230,7 +7438,7 @@ class UsagePanel(QWidget):
 
     def show_wellness(self):
         self._provider_pid = ""
-        self._show_extra('wellness', show_title=False)
+        self._show_extra('wellness')
 
     def open_provider_from_overview(self, pid, panel_kind):
         if panel_kind in ("claude", "codex"):
@@ -7250,13 +7458,11 @@ class UsagePanel(QWidget):
         self._provider_pid = pid or ""
         page = self.pages[self.page_keys.index(('providers', 'providers'))]
         page.focus(self._provider_pid)
-        # 管理页首卡已有「AI 平台总开关」标题，单来源页顶部来源栏已高亮，均无需重复标题
-        self._show_extra('providers', show_title=False)
+        self._show_extra('providers')
 
     def show_settings(self, section=None):
         self._provider_pid = ""
-        if section and hasattr(self, "settings_page"):
-            self.settings_page.select_section(section)
+        self.settings_page.select_section(section or "home")
         self._show_extra('settings')
 
     def show_tab(self, idx):
@@ -7290,7 +7496,6 @@ class UsagePanel(QWidget):
         ai_on = bool(getattr(self.pet, "ai_mode_on", True))
         codex_on = bool(getattr(self.pet, "codex_on", True))
         if ai_on:
-            self._rebuild_provider_bar()
             if not codex_on and self.provider == 'codex' and self.section in ('quota', 'sessions', 'stats'):
                 self.navigate('claude', self.section)
                 return
@@ -7308,6 +7513,8 @@ class UsagePanel(QWidget):
         finally:
             QTimer.singleShot(SETTLE_MS, self._resume_painting)
         self.status.setText(self._status_text())
+        if self._is_home():
+            self.today_button.setText(self.overview_page.today_text())
 
     def _resume_painting(self):
         self.stack.setUpdatesEnabled(True)
@@ -7315,8 +7522,6 @@ class UsagePanel(QWidget):
     def _status_text(self):
         if self.section == 'wellness':
             return '纯本地健康记录 · 喝水 / 站立 / 专注 / 护眼 / 待办'
-        if self.section == 'overview':
-            return '全平台额度与余额总览'
         if self.section == 'dashboard':
             return '全平台额度与用量整合 · Claude / Codex / Gemini / DeepSeek / 自定义'
         if self.section=='system':
@@ -7343,8 +7548,26 @@ class UsagePanel(QWidget):
             bits.append(f"记录 {fmt_ago(loc.get('at'))}")
         return " · ".join(bits)
 
+    def show_beside(self, rect, side="top"):
+        """贴着顶部条（或左右竖条）上的那一格打开，不记成用户自己摆的位置。"""
+        self.overview_page.refresh()
+        self._fit_home()
+        pad = self._outer_lay.contentsMargins().left()      # 四周留给阴影的空白不算距离
+        if side == "left":
+            pos = QPoint(rect.right() + 8 - pad, rect.top() - pad)
+        elif side == "right":
+            pos = QPoint(rect.left() - 8 + pad - self.width(), rect.top() - pad)
+        else:
+            pos = QPoint(rect.center().x() - self.width() // 2, rect.bottom() + 8 - pad)
+        self._home_pos = pos
+        self._move_inside(pos)
+        self._present()
+
     def show_near(self, rect):
-        is_wide = self.panel_mode == "wide"
+        if self._is_home():
+            self.overview_page.refresh()
+            self._fit_home()
+        is_wide = self.panel_mode == "wide" and not self._is_home()
         xk, yk = ("panel_wide_x", "panel_wide_y") if is_wide else ("panel_x", "panel_y")
         saved_x = self.pet.settings.value(xk, None)
         saved_y = self.pet.settings.value(yk, None)
@@ -7376,6 +7599,11 @@ class UsagePanel(QWidget):
                 x = max(area.left(), min(x, area.right() - w))
                 y = max(area.top(), min(rect.bottom() - h + 20, area.bottom() - h))
             self.move(int(x), int(y))
+        if not is_wide:
+            self._home_pos = self.pos()
+        self._present()
+
+    def _present(self):
         self.show()
         self.raise_()
         self.activateWindow()
@@ -7387,7 +7615,7 @@ class UsagePanel(QWidget):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        if not getattr(self, "_switching_mode", False):
+        if not (getattr(self, "_switching_mode", False) or self._is_home() or event.size() == self._auto_size):
             if self.panel_mode == "wide":
                 self.pet.settings.setValue("panel_wide_w", self.width())
                 self.pet.settings.setValue("panel_wide_h", self.height())
@@ -7448,7 +7676,7 @@ class UsagePanel(QWidget):
             p.drawLine(QPoint(int(r.left() + rad), int(r.top() + 1)), QPoint(int(r.right() - rad), int(r.top() + 1)))
 
     def mousePressEvent(self, event):
-        if event.button() == Qt.LeftButton and event.position().y() < 64:
+        if event.button() == Qt.LeftButton and (event.position().y() < 64 or self._is_home()):
             self._drag = event.globalPosition().toPoint() - self.frameGeometry().topLeft()
             event.accept()
 
@@ -7463,13 +7691,17 @@ class UsagePanel(QWidget):
 
     def mouseReleaseEvent(self, _event):
         if self._drag is not None and self._moved_manually:
-            if self.panel_mode == "wide":
-                self.pet.settings.setValue("panel_wide_x", self.x())
-                self.pet.settings.setValue("panel_wide_y", self.y())
-            else:
-                self.pet.settings.setValue("panel_x", self.x())
-                self.pet.settings.setValue("panel_y", self.y())
+            self.finish_drag()
         self._drag = None
+
+    def finish_drag(self):
+        """用户把面板拖到了这里，记住。"""
+        self._moved_manually = True
+        wide = self.panel_mode == "wide" and not self._is_home()
+        self.pet.settings.setValue("panel_wide_x" if wide else "panel_x", self.x())
+        self.pet.settings.setValue("panel_wide_y" if wide else "panel_y", self.y())
+        if not wide:
+            self._home_pos = self.pos()
 
     def keyPressEvent(self, event):
         if event.key() == Qt.Key_Escape:
