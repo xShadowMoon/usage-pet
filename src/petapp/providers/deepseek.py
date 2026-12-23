@@ -5,6 +5,7 @@
 余额低于设置的提醒线时提醒一次，回到线上再掉下去才会再提醒。
 """
 
+from ..common import data_path, load_json, save_json
 from . import PollingProvider, ProviderError, clean_api_key, http_json, register
 
 BALANCE_URL = "https://api.deepseek.com/user/balance"
@@ -72,12 +73,14 @@ class DeepSeekProvider(PollingProvider):
     panel = "providers"
     INTERVAL_S = 600
 
-    def __init__(self, secrets, pid="deepseek", name="DeepSeek", low=DEFAULT_LOW, opener=None):
+    def __init__(self, secrets, pid="deepseek", name="DeepSeek", low=DEFAULT_LOW, opener=None, warned_path=None):
         super().__init__(pid, name)
         self.secrets = secrets
         self.low = float(low)
         self.opener = opener
-        self._warned = set()
+        self._warned_path = warned_path          # 提醒过哪些币种记在这里，重启后不重复提醒
+        saved = load_json(warned_path, []) if warned_path else []
+        self._warned = {str(k) for k in saved} if isinstance(saved, list) else set()
 
     def fetch(self):
         raw = self.secrets.get(SECRET_NAME) if self.secrets is not None else None
@@ -110,9 +113,15 @@ class DeepSeekProvider(PollingProvider):
             for w in self.windows:
                 w["frac"] = self._frac(w["balance"])
         self._warned.clear()
+        self._save_warned()
         self.changed.emit()
 
+    def _save_warned(self):
+        if self._warned_path:
+            save_json(self._warned_path, sorted(self._warned))
+
     def _after(self, wins, err):
+        before = set(self._warned)
         for w in wins or []:
             key = w["key"]
             if self.low > 0 and w["balance"] < self.low:
@@ -121,6 +130,8 @@ class DeepSeekProvider(PollingProvider):
                     self.alert.emit(f"DeepSeek 余额只剩 {w['balance']:.2f} {w['unit']} 了，低于你设的 {self.low:g}")
             else:
                 self._warned.discard(key)
+        if self._warned != before:
+            self._save_warned()
 
 
 @register("deepseek")
@@ -131,4 +142,5 @@ def make(ctx, conf):
             low = float(ctx.settings.value("deepseek_low", DEFAULT_LOW))
         except (TypeError, ValueError):
             pass
-    return DeepSeekProvider(ctx.secrets, conf.get("id", "deepseek"), conf.get("name") or "DeepSeek", low)
+    return DeepSeekProvider(ctx.secrets, conf.get("id", "deepseek"), conf.get("name") or "DeepSeek", low,
+                            warned_path=data_path("deepseek_warned.json"))

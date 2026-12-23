@@ -85,7 +85,8 @@ class SimpleUiTests(unittest.TestCase):
                                           lambda s: {"today_tokens": 1400000, "today_cost": 9.8})]
         for owner, names in ((W.Pet, ("_maybe_show_welcome", "_maybe_show_whats_new", "_auto_repair_hooks_path",
                                       "_auto_repair_vbs_paths", "refresh_gemini_local", "_maybe_auto_check_update")),
-                             (W.UsageHub, ("start", "refresh_quota")), (W.CodexMonitor, ("start",))):
+                             (W.UsageHub, ("start", "refresh_quota")), (W.CodexMonitor, ("start",)),
+                             (W.service_status.ServiceStatus, ("start",))):
             self.patches += [mock.patch.object(owner, n, none) for n in names]
         for p in self.patches:
             p.start()

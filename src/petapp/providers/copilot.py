@@ -15,6 +15,7 @@ import subprocess
 import sys
 
 from ..common import parse_iso
+from ..pace import month_before
 from . import PollingProvider, ProviderError, QuotaAlertTracker, clean_api_key, http_json, register
 
 COPILOT_USER_URL = "https://api.github.com/copilot_internal/user"
@@ -156,6 +157,7 @@ def parse_copilot_user(data):
             "label": label,
             "used": round(100.0 - rem_f, 1),
             "resets_at": reset_ts,
+            "length_s": month_before(reset_ts) if reset_ts else None,
             "detail": " · ".join(bits),
         })
 
