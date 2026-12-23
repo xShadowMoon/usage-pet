@@ -179,6 +179,16 @@ class ProviderTests(unittest.TestCase):
         self.assertEqual(out["windows"][0]["used"], 75.0)
 
 
+class ExtraUsageTests(unittest.TestCase):
+    def test_extra_usage_is_only_reported_when_claude_says_so(self):
+        base = {"five_hour": {"utilization": 10, "resets_at": RESET}}
+        self.assertEqual(usage.parse_quota(base)["extra"], {})
+        off = usage.parse_quota({**base, "extra_usage": {"is_enabled": False}})["extra"]
+        self.assertIs(off["enabled"], False)
+        on = usage.parse_quota({**base, "spend": {"enabled": True}})["extra"]
+        self.assertIs(on["enabled"], True)
+
+
 class PollingTests(unittest.TestCase):
     def test_restart_during_request_leaves_one_thread(self):
         gate, entered = threading.Event(), threading.Event()

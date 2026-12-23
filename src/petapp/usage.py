@@ -1001,7 +1001,7 @@ def parse_quota(data, plan=""):
         "used": _money(spend.get("used")),
         "limit": _money(spend.get("limit")),
         "reached": bool(extra.get("spend_limit_reached")),
-    }
+    } if extra.get("is_enabled") is not None or spend.get("enabled") is not None else {}      # 没报就别说「已关」
     rows = (data.get("seven_day_breakdown") or {}).get("rows") or []
     mix = [[MIX_NAMES.get(r.get("display_name"), r.get("display_name") or r.get("key") or "其它"),
             float(r.get("percent") or 0)] for r in rows]

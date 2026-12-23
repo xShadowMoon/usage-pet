@@ -11,7 +11,7 @@ All notable changes to **Usage Pet** (formerly Claude Pet) are documented in thi
 - **fix(antigravity)**: A Google token that was revoked early is renewed once before asking to sign in again, and a rejected request on one quota endpoint falls through to the next instead of being reported as an expired sign-in.
 - **fix(copilot)**: "Unlimited" is only shown when GitHub says so. A missing quota is reported as missing, and an ended subscription as ended.
 - **fix(codex)**: Plans with only a weekly limit no longer show a 5-hour card that waits forever.
-- **fix(panel)**: Countdowns and ages on the overview page keep moving when the numbers do not change. "Extra usage: off" is only shown when Claude reported it. The price table lists every model.
+- **fix(panel)**: Countdowns and ages on the overview page keep moving when the numbers do not change. "Extra usage: off" is only shown when Claude reported it. The price table lists every model. The range buttons on the Claude statistics page are no longer cut off at the default width.
 - **fix(threads)**: Turning AI mode off and on quickly no longer pauses local statistics for up to 30 seconds or leaves an extra polling thread.
 - **fix(sync)**: Data received less than 30 seconds before the pet is killed is no longer lost, and turning the sync hub off no longer freezes the window for half a second.
 
