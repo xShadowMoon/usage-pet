@@ -779,6 +779,7 @@ WINDOW_LABELS = {
     "seven_day_oauth_apps": "本周 · 第三方应用",
 }
 LIMIT_KINDS = {"session": "five_hour", "weekly_all": "seven_day"}
+MODEL_WEEK_PREFIX = "seven_day_model_"      # 单个模型的周额度（比如 Fable），名字由接口给，不写死
 MIX_NAMES = {"Claude Code": "Claude Code", "Chats": "聊天", "Cowork": "Cowork", "Other": "其它"}
 
 
@@ -797,6 +798,33 @@ LOGIN_HINT = "命令行版 Claude Code 没登录，拿不到额度。在终端�
 
 
 WINDOW_SOURCES = {"statusline": "命令行状态栏", "cli": "命令行 /usage", "api": "Anthropic 接口"}
+
+
+def model_week_window(name, used, resets_at):
+    """单个模型的周额度窗口。Opus / Sonnet 沿用老字段的 key，免得同一个额度出现两行。"""
+    name = str(name).strip()
+    slug = re.sub(r"[^0-9a-z]+", "_", name.lower()).strip("_") or "other"
+    key = f"seven_day_{slug}" if f"seven_day_{slug}" in WINDOW_LABELS else MODEL_WEEK_PREFIX + slug
+    return {"key": key, "label": WINDOW_LABELS.get(key) or f"本周 · {name}", "used": used, "resets_at": resets_at}
+
+
+def _scoped_windows(data):
+    """limits 里只针对某个模型的周额度。新接口只在这里给，不再有 seven_day_xxx 这样的字段。"""
+    out = []
+    for item in data.get("limits") or []:
+        if not isinstance(item, dict) or item.get("kind") != "weekly_scoped":
+            continue
+        scope = item.get("scope")
+        model = scope.get("model") if isinstance(scope, dict) else None
+        name = str(model.get("display_name") or "").strip() if isinstance(model, dict) else ""
+        used = item.get("percent")
+        if not name or name.lower() == "all models" or isinstance(used, bool) or not isinstance(used, (int, float)):
+            continue
+        reset = parse_iso(item.get("resets_at"))
+        if used <= 0 and not reset:
+            continue                     # 还没用过这个模型，先不占一行
+        out.append(model_week_window(name, float(used), reset))
+    return out
 
 
 def _peak(a, b):
@@ -956,11 +984,13 @@ def parse_quota(data, plan=""):
                         "used": float(val["utilization"]), "resets_at": parse_iso(val.get("resets_at"))})
     if not windows:
         for item in data.get("limits") or []:
-            key = LIMIT_KINDS.get(item.get("kind"), item.get("kind") or "other")
-            if item.get("percent") is None:
+            if not isinstance(item, dict) or item.get("percent") is None or item.get("kind") == "weekly_scoped":
                 continue
+            key = LIMIT_KINDS.get(item.get("kind"), item.get("kind") or "other")
             windows.append({"key": key, "label": WINDOW_LABELS.get(key, "其它限额"),
                             "used": float(item["percent"]), "resets_at": parse_iso(item.get("resets_at"))})
+    have = {w["key"] for w in windows}
+    windows += [w for w in _scoped_windows(data) if w["key"] not in have]
     order = list(WINDOW_LABELS)
     windows.sort(key=lambda w: order.index(w["key"]) if w["key"] in order else 99)
 
@@ -971,7 +1001,7 @@ def parse_quota(data, plan=""):
         "used": _money(spend.get("used")),
         "limit": _money(spend.get("limit")),
         "reached": bool(extra.get("spend_limit_reached")),
-    }
+    } if extra.get("is_enabled") is not None or spend.get("enabled") is not None else {}      # 没报就别说「已关」
     rows = (data.get("seven_day_breakdown") or {}).get("rows") or []
     mix = [[MIX_NAMES.get(r.get("display_name"), r.get("display_name") or r.get("key") or "其它"),
             float(r.get("percent") or 0)] for r in rows]
@@ -1151,8 +1181,8 @@ class UsageHub(QObject):
             return
         self._stop = threading.Event()
         self._qdue = self._last_fetch + QUOTA_MIN_GAP_S     # 来回切开关也不能把接口问得太勤
-        self._qwake.clear()
-        self._swake.clear()
+        self._qwake = threading.Event()     # 跟着换新的：清掉旧的，正要睡下的旧线程就收不到"该停了"
+        self._swake = threading.Event()
         self._threads = []
         for target in (self._scan_loop, self._quota_loop):
             t = threading.Thread(target=target, args=(self._stop,), daemon=True)
@@ -1643,11 +1673,14 @@ class UsageHub(QObject):
 
     def _quota_loop(self, stop):
         backoff = QUOTA_INTERVAL_S
+        wake = self._qwake
         while not stop.is_set():
-            self._qwake.clear()
+            wake.clear()
+            if stop.is_set():
+                break
             wait = self._qdue - time.time()
             if wait > 0:
-                self._qwake.wait(min(wait, 60))
+                wake.wait(min(wait, 60))
                 continue
             if not self.fetch_enabled:
                 self._qdue = time.time() + 30
@@ -1701,8 +1734,9 @@ class UsageHub(QObject):
         next_scan = 0.0
         last_save = time.time()
         dirty = False
+        wake_up = self._swake
         while not stop.is_set():
-            self._swake.clear()
+            wake_up.clear()
             ran = False
             changed = False
             try:
@@ -1738,7 +1772,9 @@ class UsageHub(QObject):
             nt = self._next_task_at()
             if nt is not None:
                 wake = min(wake, nt)
-            self._swake.wait(max(0.05, min(SCAN_INTERVAL_S, wake - time.time())))
+            if stop.is_set():
+                break
+            wake_up.wait(max(0.05, min(SCAN_INTERVAL_S, wake - time.time())))
         try:
             self.scanner.save()
         except Exception:

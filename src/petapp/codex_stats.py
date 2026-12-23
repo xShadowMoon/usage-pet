@@ -27,10 +27,11 @@ class CodexStats:
         self.root = Path(root)
         self.cache_path = str(cache_path) if cache_path else None
         self.files, self.days, self.seen, self.titles = {}, {}, {}, {}
+        self.totals = {}        # 见过的累计数 -> 时间，用来认出分叉时抄过来的部分
         self.ready = False
         cache = load_json(self.cache_path, {}) if self.cache_path else {}
         if isinstance(cache, dict) and cache.get('version') == 2:
-            for field in ('files', 'days', 'seen', 'titles'):
+            for field in ('files', 'days', 'seen', 'titles', 'totals'):
                 setattr(self, field, cache.get(field) or {})
 
     def scan(self, titles=None):
@@ -46,9 +47,18 @@ class CodexStats:
         self.ready = True
         return changed
 
+    def _adopt_moved(self, key, name):
+        """会话归档只是把文件挪到 archived_sessions。接着原来的位置读，不然两个月前的会话会整份再算一遍。"""
+        for old in list(self.files):
+            if old.replace('\\', '/').rsplit('/', 1)[-1] == name and not Path(old).exists():
+                self.files[key] = self.files.pop(old)
+                return
+
     def read(self, path):
         key = str(path.resolve())
         size = path.stat().st_size
+        if key not in self.files:
+            self._adopt_moved(key, path.name)
         info = self.files.setdefault(key, {'pos':0, 'id':'', 'model':'未知模型', 'prev':[0]*5})
         if size < info['pos']:
             info.update(pos=0, prev=[0]*5)
@@ -78,7 +88,11 @@ class CodexStats:
                     continue
                 typ = o.get('type')
                 if typ == 'session_meta':
-                    info['id'] = p.get('id') or info['id']
+                    if info['id']:
+                        continue         # 分叉出来的会话会把原会话的头也抄进来，只认第一个
+                    info['id'] = p.get('id') or ''
+                    source = p.get('source')
+                    info['fork'] = bool(p.get('forked_from_id') or isinstance(source, dict) and 'subagent' in source)
                     cwd = str(p.get('cwd') or '').replace('\\', '/').rstrip('/')
                     self.titles.setdefault(info['id'], cwd.rsplit('/', 1)[-1] or info['id'][:8])
                 elif typ == 'turn_context':
@@ -105,9 +119,14 @@ class CodexStats:
                     delta = values if values[-1] < prev[-1] else [max(0, a-b) for a,b in zip(values,prev)]
                     delta[-1]=delta[0]+delta[1]
                     info['prev'] = values
+                    stamp = parse_iso(o.get('timestamp')) or path.stat().st_mtime
+                    # 分叉的会话开头抄了原会话的累计数，时间是新的；累计数一模一样就是抄来的
+                    total = '/'.join(str(v) for v in values[:4])
+                    if total in self.totals and info.get('fork'):
+                        continue
+                    self.totals.setdefault(total, stamp)
                     if not delta[-1]:
                         continue
-                    stamp = parse_iso(o.get('timestamp')) or path.stat().st_mtime
                     marker = 'legacy:' + hashlib.sha256(
                         json.dumps([o.get('timestamp'), values[:4]], separators=(',', ':')).encode('utf-8')).hexdigest()
                     changed = self.add(marker, stamp, info, delta) or changed
@@ -221,6 +240,7 @@ class CodexStats:
         keep_days_edge = day_key(time.time() - 375 * 86400)
         self.days = {k:v for k,v in self.days.items() if k >= keep_days_edge}
         self.seen = {k:v for k,v in self.seen.items() if v['at'] >= edge}
+        self.totals = {k:v for k,v in self.totals.items() if v >= edge}
         save_json(self.cache_path, {'version':2, 'files':self.files, 'days':self.days,
-                                   'seen':self.seen, 'titles':self.titles})
+                                   'seen':self.seen, 'titles':self.titles, 'totals':self.totals})
 

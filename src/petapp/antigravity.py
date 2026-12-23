@@ -726,7 +726,8 @@ def _http_request_json(url, method="GET", headers=None, body_bytes=None, timeout
             err_body = json.loads(err.read().decode("utf-8", errors="replace"))
         except Exception:
             err_body = None
-        if err.code in (400, 401):
+        # 400 只有换令牌时才说明授权没了；额度接口回 400 多半是这个接口不认参数，后面还有备用接口
+        if err.code == 401 or (err.code == 400 and url == TOKEN_URL):
             raise AntigravityError("expired", f"Google 授权已失效（{err.code}），请重新连接")
         if _google_verification_required(err.code, err_body):
             raise AntigravityError("verify", "Google 要求验证账号，请打开 Antigravity 完成验证后再刷新")
@@ -917,8 +918,19 @@ def _extract_plan(load_resp):
 
 
 def fetch_oauth_quota(cred, on_renew=None, opener=None, now=None):
-    """用已存 Google OAuth 凭据直连 Cloud Code 额度接口。"""
-    cred = refresh_oauth_credential(cred, on_renew=on_renew, opener=opener, now=now)
+    """用已存 Google OAuth 凭据直连 Cloud Code 额度接口。访问令牌提前失效时，先换一个新的再问一次。"""
+    fresh = refresh_oauth_credential(cred, on_renew=on_renew, opener=opener, now=now)
+    try:
+        return _fetch_oauth_quota(fresh, on_renew, opener)
+    except AntigravityError as err:
+        if err.kind != "expired" or not fresh.get("refresh_token") \
+                or fresh["access_token"] != str(cred.get("access_token") or "").strip():
+            raise
+    fresh = refresh_oauth_credential(dict(fresh, expires_at=1), on_renew=on_renew, opener=opener, now=now)
+    return _fetch_oauth_quota(fresh, on_renew, opener)
+
+
+def _fetch_oauth_quota(cred, on_renew, opener):
     token = cred["access_token"]
     load_resp = {}
     try:

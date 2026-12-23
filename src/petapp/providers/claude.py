@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Claude：额度还是 usage.UsageHub 去拿（令牌 → 命令行兜底那一套，行为不变），这里只把它换成统一的样子。"""
 
-from ..usage import STALE_SHOW_S
+from ..usage import MODEL_WEEK_PREFIX, STALE_SHOW_S
 from . import Provider, register
 
 
@@ -27,7 +27,8 @@ class ClaudeProvider(Provider):
         hub = self.hub
         q = hub.quota or {}
         wins = []
-        for key in ("five_hour", "seven_day", "seven_day_opus", "seven_day_sonnet"):
+        models = [w["key"] for w in q.get("windows") or [] if str(w.get("key")).startswith(MODEL_WEEK_PREFIX)]
+        for key in ("five_hour", "seven_day", "seven_day_opus", "seven_day_sonnet", *models):
             w = hub.window(key, now)                       # 太旧的这里已经是 None 了
             if not w:
                 continue

@@ -1495,6 +1495,7 @@ class QuotaPage(QWidget):
                 s += f"（{fmt_clock(m['resets_at'])} 到期）"
             lines.append(s)
         ex = q.get("extra") or {}
+        s = ""
         if ex.get("enabled"):
             s = "额外用量：已开"
             if ex.get("used") is not None:
@@ -1503,9 +1504,10 @@ class QuotaPage(QWidget):
                 s += f" / {fmt_money(ex['limit'])}"
             if ex.get("reached"):
                 s += "（已达上限）"
-        else:
+        elif ex:                      # 状态栏和命令行都不报这一项，没有数据就不说"已关"
             s = "额外用量：已关"
-        lines.append(s)
+        if s:
+            lines.append(s)
         detail_age = hub.detail_age()
         if q and detail_age >= DETAIL_AGE_NOTE_S:
             lines.append(f"（{fmt_span(detail_age)}前的数据）")
@@ -1572,7 +1574,7 @@ class QuotaPage(QWidget):
 # ---------------------------------------------------------------------------
 
 class StatsPage(QWidget):
-    RANGES = (("r1", "今天"), ("r7", "近 7 天"), ("r30", "近 30 天"), ("rmonth", "本月"), ("rall", "全部"))
+    RANGES = (("r1", "今天"), ("r7", "7天"), ("r30", "30天"), ("rmonth", "本月"), ("rall", "全部"))
     LOCAL = (("prompts", "你发的消息"), ("turns", "完成的回合"), ("tools", "工具调用"), ("edits", "改文件"),
              ("waits", "等你确认"), ("approvals", "在桌宠上审批"), ("errors", "报错"))
 
@@ -1869,7 +1871,7 @@ class StatsPage(QWidget):
             self.price_lay.addWidget(make_label("还没读到任何模型", "sub"))
             self._add_price_update_row()
             return
-        for key, pretty, price, custom in rows[:12]:
+        for key, pretty, price, custom in rows:
             row = QHBoxLayout()
             row.addWidget(make_label(pretty, "sub"))
             row.addStretch(1)
@@ -2035,7 +2037,8 @@ class CodexPage(QWidget):
         self._win_boxes = []
         for key, label in (("five_hour", "5 小时窗口"), ("seven_day", "每周额度")):
             box, col = make_box()
-            col.addWidget(make_label(label, "h"))
+            title = make_label(label, "h")
+            col.addWidget(title)
             value = make_label("等待 Codex 用量记录", "mid")
             col.addWidget(value)
             bar = Bar(9)
@@ -2044,7 +2047,7 @@ class CodexPage(QWidget):
             col.addWidget(note)
             col.addStretch(1)
             self._win_boxes.append(box)
-            self.rows[key] = value, bar, note
+            self.rows[key] = title, value, bar, note
         lay.addLayout(self.win_grid)
         box, col = make_box()
         col.addWidget(make_label("活跃会话", "h"))
@@ -2058,13 +2061,14 @@ class CodexPage(QWidget):
     def _apply_grid_layout(self):
         while self.win_grid.count():
             self.win_grid.takeAt(0)
-        if self._wide and len(self._win_boxes) >= 2:
-            self.win_grid.addWidget(self._win_boxes[0], 0, 0)
-            self.win_grid.addWidget(self._win_boxes[1], 0, 1)
+        boxes = [b for b in self._win_boxes if not b.isHidden()]
+        if self._wide and len(boxes) >= 2:
+            self.win_grid.addWidget(boxes[0], 0, 0)
+            self.win_grid.addWidget(boxes[1], 0, 1)
             self.win_grid.setColumnStretch(0, 1)
             self.win_grid.setColumnStretch(1, 1)
         else:
-            for idx, box in enumerate(self._win_boxes):
+            for idx, box in enumerate(boxes):
                 self.win_grid.addWidget(box, idx, 0)
             self.win_grid.setColumnStretch(0, 1)
             self.win_grid.setColumnStretch(1, 0)
@@ -2078,10 +2082,18 @@ class CodexPage(QWidget):
 
     def refresh(self):
         hub = self.pet.codex
+        # 有的套餐只有周额度：已经拿到别的窗口时，没有的那个不占位置，不然会一直写着"等待数据"
+        have = [bool(hub.window(key)) for key in self.rows]
+        show = have if any(have) else [True] * len(have)
+        if show != [not b.isHidden() for b in self._win_boxes]:
+            for box, on in zip(self._win_boxes, show):
+                box.setVisible(on)
+            self._apply_grid_layout()
+            _sync_parent_scroll(self)
         plan = (hub.quota or {}).get('plan')
         self.info.setText(('Codex · ' + plan.capitalize() if plan else 'Codex') + '  ·  ' +
                           (hub.error or hub.quota_status()))
-        for key, (value, bar, note) in self.rows.items():
+        for key, (title, value, bar, note) in self.rows.items():
             w = hub.window(key)
             if not w:
                 value.setText('等待数据')
@@ -2089,6 +2101,7 @@ class CodexPage(QWidget):
                 note.setText(hub.quota_error or '查询中，可点 ↻ 刷新')
                 continue
             remain = max(0., 100. - w['used'])
+            title.setText(f"{w['label']}额度" if w.get('label') else title.text())
             cached = '（缓存）' if w.get('expired') or w.get('stale') else ''
             value.setText(f"剩 {remain:.0f}% · 已用 {w['used']:.0f}%{cached}")
             bar.set(remain / 100., remain_rgb(remain))
@@ -4487,7 +4500,8 @@ class OverviewPage(QWidget):
             except Exception:
                 pass
             return ("↻ 刷新额度", lambda: p.refresh(force=True))
-        if kind in ("deepseek", "antigravity", "custom"):
+        if kind in ("deepseek", "antigravity", "custom") or (
+                kind == "copilot" and st.get("error_kind") in ("login", "nokey", "key")):
             return ("🔑 前往配置", lambda k=pid: self._on_open(k, "providers"))
         return ("↻ 刷新", lambda: p.refresh(force=True))
 
@@ -4530,6 +4544,7 @@ class OverviewPage(QWidget):
         cols = 2 if (self._wide and len(items) >= 2) else 1
         sig = (
             cols,
+            int(time.time() // 60),       # 倒计时和"几分钟前"要跟着走，额度没变也得一分钟重画一次
             tuple(
                 (
                     pid,

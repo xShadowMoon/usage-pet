@@ -340,12 +340,13 @@ class StackedTrendChart(QWidget):
 class ExpandableBreakdownRow(QFrame):
     """可点开查看缓存命中 / 输入输出拆分的一行分布（参考 Token Monitor Tools View）。"""
 
-    def __init__(self, icon, name, color, tokens, share, cost=0.0, detail_rows=None):
+    def __init__(self, icon, name, color, tokens, share, cost=0.0, detail_rows=None, expanded=False, on_toggle=None):
         super().__init__()
         self.setObjectName("row")
         self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Minimum)
         self._has_detail = bool(detail_rows)
-        self._expanded = False
+        self._expanded = bool(expanded and self._has_detail)
+        self._on_toggle = on_toggle
         if self._has_detail:
             self.setCursor(Qt.PointingHandCursor)
 
@@ -368,7 +369,7 @@ class ExpandableBreakdownRow(QFrame):
         rlab = _lab(right, "sub")
         rlab.setMinimumHeight(18)
         top.addWidget(rlab)
-        self.chev = _lab("▸" if self._has_detail else "", "tiny")
+        self.chev = _lab(("▾" if self._expanded else "▸") if self._has_detail else "", "tiny")
         if self._has_detail:
             top.addWidget(self.chev)
         lay.addLayout(top)
@@ -389,7 +390,7 @@ class ExpandableBreakdownRow(QFrame):
             r.addStretch(1)
             r.addWidget(_lab(val, "tiny"))
             dl.addLayout(r)
-        self.detail_wrap.hide()
+        self.detail_wrap.setVisible(self._expanded)
         lay.addWidget(self.detail_wrap)
 
     def mousePressEvent(self, event):
@@ -397,6 +398,8 @@ class ExpandableBreakdownRow(QFrame):
             self._expanded = not self._expanded
             self.detail_wrap.setVisible(self._expanded)
             self.chev.setText("▾" if self._expanded else "▸")
+            if self._on_toggle is not None:
+                self._on_toggle(self._expanded)
             self.updateGeometry()
             p = self.parentWidget()
             while p is not None:
@@ -412,7 +415,7 @@ class ExpandableBreakdownRow(QFrame):
 class PlatformSectionCard(QFrame):
     """单个 AI 平台的独立整合区块：顶部平台标识 + 实时额度/余额 + 可展开 Token/缓存行 + 紧凑无杂条分组明细。"""
 
-    def __init__(self, sec, wide=False, privacy=False, usd_cny=0.0):
+    def __init__(self, sec, wide=False, privacy=False, usd_cny=0.0, expanded=False, on_toggle=None):
         super().__init__()
         self.setObjectName("box")
         self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Minimum)
@@ -506,7 +509,8 @@ class PlatformSectionCard(QFrame):
             else:
                 sum_title = f"{ns} 会话" if ns else "用量汇总"
             lay.addWidget(ExpandableBreakdownRow(
-                sec["icon"], sum_title, color, tok, sec.get("share", 0.0), cost, detail_rows=detail
+                sec["icon"], sum_title, color, tok, sec.get("share", 0.0), cost, detail_rows=detail,
+                expanded=expanded, on_toggle=on_toggle
             ))
 
         # ---- 4. 该平台专属子明细（清爽文字列表：模型 / 项目 / 设备 / 高耗会话） ----
@@ -612,6 +616,7 @@ class UnifiedStatsPage(QWidget):
         self._trend_metric = "tokens"   # "tokens" | "cost"
         self._trend_days = 30
         self._sig = None
+        self._open_rows = set()         # 展开着的平台；数据一更新整页会重建，要记住不然自己就收起来了
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -918,7 +923,10 @@ class UnifiedStatsPage(QWidget):
         la_at = tuple((k, (v or {}).get("at")) for k, v in sorted(la_map.items()) if isinstance(v, dict))
         wh_at = getattr(self.pet, "_webhook_usage_at", None)
         privacy = bool(getattr(self.pet, "privacy", False))
+        store = getattr(self.pet, "sync_store", None)
+        remote_at = max((d.get("last_seen") or 0 for d in list((getattr(store, "devices", None) or {}).values())), default=0)
         sig = (
+            remote_at, datetime.date.today(),
             c_at, x_at, g_at, la_at, wh_at, self._prov_sig(), privacy, self._wide, self._view, self._period,
             self._heat_mode, self._trend_group, self._trend_mode, self._trend_metric, self._trend_days,
         )
@@ -976,6 +984,9 @@ class UnifiedStatsPage(QWidget):
             sub_bits.append(f"{k['msgs']:,} 响应 · {k['nsessions']} 会话")
         if k["in"] or k["out"]:
             sub_bits.append(f"输入/输出 {fmt_tokens(k['in'])} / {fmt_tokens(k['out'])}")
+        no_cost = [t["name"] for t in data["tools"] if t["tokens"] > 0 and not t["cost"]]
+        if k["cost"] > 0 and no_cost:
+            sub_bits.append(f"费用不含 {'、'.join(no_cost)}")
         self.kpi_sub_lab.setText(" · ".join(sub_bits) if sub_bits else "已接入多平台实时额度与本地统计")
 
         act = data["activity"]
@@ -995,7 +1006,9 @@ class UnifiedStatsPage(QWidget):
             self.tool_lay.addWidget(empty_box)
         else:
             for sec in sections:
-                self.tool_lay.addWidget(PlatformSectionCard(sec, wide=self._wide, privacy=privacy, usd_cny=rate))
+                self.tool_lay.addWidget(PlatformSectionCard(
+                    sec, wide=self._wide, privacy=privacy, usd_cny=rate, expanded=sec["id"] in self._open_rows,
+                    on_toggle=lambda on, i=sec["id"]: (self._open_rows.add if on else self._open_rows.discard)(i)))
 
     def _render_trends(self, data):
         raw = data["daily_series"]

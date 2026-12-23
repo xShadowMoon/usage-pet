@@ -2193,7 +2193,8 @@ class Pet(QWidget):
             tip=self.usage.tooltip(),
             after_reset=bool(five and five.get("after_reset")),
         )
-        self._check_quota_alerts(five, week)
+        self._check_quota_alerts(five, week, [w for w in self.usage.windows()
+                                              if w["key"].startswith("seven_day_") and w["label"].startswith("本周")])
         self._update_tray(force_tip=True)
         STATUS["usage"] = self.usage.cli_summary()
 
@@ -2226,10 +2227,11 @@ class Pet(QWidget):
             name = f"[{clip(s.name(), 12)}] " if (s is not None and len(self.tracker.sessions) > 1) else ""
             self.say(name + "这一轮算完账了", 4500, sub=sub)
 
-    def _check_quota_alerts(self, five, week):
+    def _check_quota_alerts(self, five, week, models=()):
         quiet = time.time() - self._started_at < 20      # 刚启动先记个底，别一上来就念叨
         low = self.alert_low_pct("claude")
-        for key, win, early in (("five_hour", five, 50), ("seven_day", week, 75)):
+        for key, win, early in (("five_hour", five, 50), ("seven_day", week, 75),
+                                *((w["key"], w, None) for w in models)):
             if win is None:
                 continue
             used = win["used"]
@@ -2284,12 +2286,13 @@ class Pet(QWidget):
             else:
                 text, state = f"5 小时额度已经用了 {used:.0f}%，{when} 重置", "wave"
         else:
+            name = "本周额度" if key == "seven_day" else f"{win['label'].replace(' · ', ' ')} 额度"
             if used >= 100:
-                text, state = f"本周额度用完了，{when} 恢复", "exhausted"
+                text, state = f"{name}用完了，{when} 恢复", "exhausted"
             elif is_low or used >= 95:
-                text, state = f"本周额度只剩 {remain:.0f}% 了，省着点用", "alarmed"
+                text, state = f"{name}只剩 {remain:.0f}% 了，省着点用", "alarmed"
             else:
-                text, state = f"本周额度已经用了 {used:.0f}%，{when} 重置", "wave"
+                text, state = f"{name}已经用了 {used:.0f}%，{when} 重置", "wave"
         self.play_once(state, text, hold_ms=6000)
 
     # ==================================================================

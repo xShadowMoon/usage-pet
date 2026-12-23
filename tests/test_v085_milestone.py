@@ -15,6 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
+sys.path.insert(0, os.path.dirname(__file__))      # 用 pytest 跑时也能找到同目录的测试模块
 
 from PySide6.QtCore import QSettings
 from PySide6.QtWidgets import QApplication

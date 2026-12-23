@@ -13,6 +13,26 @@ import re
 # 按版本号从新到旧排列；每条可附带 go=(section_key, target_key) 用于设置页一键直达并高亮
 RELEASES = (
     {
+        "version": "1.1.9",
+        "items": (
+            {
+                "icon": "🎯",
+                "title": "单个模型的周额度",
+                "text": "Claude 给某个模型（比如 Fable）单独设了周额度时，额度页会多一张卡，快用完也会提醒。",
+            },
+            {
+                "icon": "📊",
+                "title": "用量统计更准",
+                "text": "能读新版 Gemini CLI 的记录了，Codex 归档或分叉的会话也不会再重复计算。",
+            },
+            {
+                "icon": "🧭",
+                "title": "没数据就说没数据",
+                "text": "Copilot 没返回额度时不再写「无限额」，Codex 没有 5 小时额度时也不再一直「等待数据」。",
+            },
+        ),
+    },
+    {
         "version": "1.1.8",
         "items": (
             {
