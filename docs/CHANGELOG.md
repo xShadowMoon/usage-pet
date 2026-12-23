@@ -2,7 +2,8 @@
 
 All notable changes to **Usage Pet** (formerly Claude Pet) are documented in this file.
 
-## Unreleased
+## v1.1.9 (2026-12-23)
+> Updating from v1.1.7 or older still runs the old update script. Close Claude Code before updating, so its hooks cannot start the pet halfway.
 
 - **feat(quota)**: Weekly limits that apply to a single Claude model (such as Fable) are shown and warned about. Claude now reports them in a separate list that was ignored.
 - **fix(stats)**: Gemini CLI 0.39 and later saves chats as `.jsonl`, which was not read, so its usage stayed at zero.
