@@ -320,6 +320,18 @@ class FullscreenTests(unittest.TestCase):
 
 
 class UpdaterTests(TempCase):
+    def remove_when_released(self, path, timeout=15):
+        """等别的进程放开文件再删，不然 Windows 上临时目录清不掉。"""
+        deadline = time.time() + timeout
+        while True:
+            try:
+                os.remove(path)
+                return
+            except PermissionError:
+                if time.time() > deadline:
+                    raise
+                time.sleep(0.1)
+
     def age_installed_files(self):
         """装好的文件总比新下载的旧。robocopy 会跳过大小和时间都一样的文件，几乎同时写出来的 old/new 会被它当成没变。"""
         for folder, _, names in os.walk(self.path("app")):
@@ -421,16 +433,8 @@ class UpdaterTests(TempCase):
         self.assertEqual(self.read(self.path("app", "_internal", "lib.txt")).lstrip("\ufeff"), "new")
         self.assertFalse(os.path.exists(flag))
         self.assertTrue(os.path.exists(self.path("app", "data", "no-autowake")), "用户自己关的自动叫醒不能动")
-        # 脚本最后拉起的假桌宠可能还没退完，等它放开文件，不然临时目录删不掉
-        deadline = time.time() + 15
-        while True:
-            try:
-                os.remove(self.path("app", "usage-pet.exe"))
-                break
-            except PermissionError:
-                if time.time() > deadline:
-                    raise
-                time.sleep(0.1)
+        # 脚本最后拉起的假桌宠可能还没退完
+        self.remove_when_released(self.path("app", "usage-pet.exe"))
 
     @unittest.skipUnless(IS_WIN, "钩子脚本只在 Windows 上跑")
     def test_hook_does_not_wake_the_pet_during_update(self):
@@ -458,6 +462,8 @@ class UpdaterTests(TempCase):
         self.assertFalse(fire(4))
         os.remove(self.path("app", "data", "updating"))
         self.assertTrue(fire(20))
+        # 文件一出现就算叫醒了，这时脚本可能还没关掉它
+        self.remove_when_released(woke)
 
     @unittest.skipUnless(IS_WIN, "更新脚本只在 Windows 上跑")
     def test_failed_update_restores_assets_and_tools(self):
