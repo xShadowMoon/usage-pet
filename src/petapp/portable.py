@@ -9,7 +9,7 @@ import json
 import math
 import time
 
-from .common import APP_VERSION, save_json
+from .common import ACCENT_DEFAULT, APP_VERSION, GLASS_OPACITY_DEFAULT, save_json
 from .wellness import DEFAULT_PREFS
 
 KIND = "usage-pet-settings"
@@ -29,6 +29,21 @@ _TEXT = ("skin", "theme", "accent_color", "dialogue_pack", "hotkey_boss", "hotke
          "hotkey_click_through", "strip_style", "strip_dock", "strip_size", "strip_layout", "providers", "antigravity_mode",
          "panel_mode")
 KEYS = frozenset((*_BOOL, *_INT, *_FLOAT, *_TEXT))
+
+# 没改过的设置不会写进系统，导出时按默认值补上，否则另一台改过的话就对不齐
+DEFAULTS = {
+    **dict.fromkeys(_BOOL, True),
+    **dict.fromkeys(("follow", "privacy", "sound", "theme_auto", "quiet_hours_on", "toast_notify", "pet_hidden",
+                     "auto_price_update", "strip_auto_hide", "strip_show_names"), False),
+    "focus_minutes": 25, "approval_wait": 120, "idle_cleanup": 30, "quiet_start_hour": 23, "quiet_end_hour": 8,
+    "scale": 0.7, "glass_opacity": GLASS_OPACITY_DEFAULT, "daily_budget_usd": 0.0, "monthly_budget_usd": 0.0,
+    "deepseek_low": 10.0, "usd_cny": 0.0, "sub_fee_usd": 0.0, "quota_alert_low_pct": 20.0,
+    "quota_alert_low_pct_claude": -1.0, "quota_alert_low_pct_codex": -1.0,
+    "skin": "default", "theme": "light", "accent_color": ACCENT_DEFAULT, "dialogue_pack": "default",
+    "hotkey_boss": "Alt+Shift+P", "hotkey_dnd": "Alt+Shift+D", "hotkey_pet_hide": "", "hotkey_theme": "",
+    "hotkey_click_through": "Alt+Shift+X", "strip_style": "ring", "strip_dock": "top", "strip_size": "sm",
+    "strip_layout": "{}", "providers": "[]", "antigravity_mode": "auto", "panel_mode": "compact",
+}
 
 # 特意不搬的：这台电脑自己的位置、网络、路径、身份，或者只是记录
 LOCAL_KEYS = frozenset((
@@ -77,12 +92,13 @@ def collect(settings_dict, wellness_prefs=None):
     out = {}
     for key in sorted(KEYS):
         val = _clean(key, (settings_dict or {}).get(key))
-        if val is not None:
-            out[key] = val
-    if "strip_layout" in out:
-        layout = _layout(out["strip_layout"])
-        layout.pop("offset", None)          # 摆在哪儿跟屏幕大小有关，不搬
-        out["strip_layout"] = json.dumps(layout, ensure_ascii=False)
+        out[key] = DEFAULTS[key] if val is None else val
+    # 没单独改过时，它跟着额度提醒走
+    if _clean("pace_alerts", (settings_dict or {}).get("pace_alerts")) is None:
+        out["pace_alerts"] = out["quota_alerts"]
+    layout = _layout(out["strip_layout"])
+    layout.pop("offset", None)              # 摆在哪儿跟屏幕大小有关，不搬
+    out["strip_layout"] = json.dumps(layout, ensure_ascii=False)
     return {"kind": KIND, "version": APP_VERSION, "saved_at": int(time.time()), "settings": out,
             "wellness": dict(wellness_prefs or {})}
 

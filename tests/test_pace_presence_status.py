@@ -130,6 +130,21 @@ class PresenceTests(unittest.TestCase):
         self.assertTrue(presence.settling(930))
         self.assertFalse(presence.settling(1100))
 
+    def test_session_lock_flag(self):
+        def info(level, flag):
+            return b"".join(v.to_bytes(4, "little") for v in (level, 0, 1, 0, flag)) + bytes(40)
+        self.assertIs(presence.parse_session_info(info(1, 0)), True)
+        self.assertIs(presence.parse_session_info(info(1, 1)), False)
+        for raw in (info(1, 0xFFFFFFFF), info(2, 0), b""):
+            self.assertIsNone(presence.parse_session_info(raw))
+        with mock.patch.object(presence, "IS_WIN", True), \
+                mock.patch.object(presence, "_session_lock_flag", side_effect=[True, False]):
+            self.assertEqual((presence.screen_locked(), presence.screen_locked()), (True, False))
+
+    @unittest.skipUnless(sys.platform.startswith("win"), "只有 Windows 有这个接口")
+    def test_session_lock_flag_can_be_read_on_windows(self):
+        self.assertIsInstance(presence.screen_locked(), bool)
+
     def test_hold(self):
         self.assertFalse(presence.hold(1000, (), 1010))
         presence.update(True, None, False, 1000)
@@ -265,6 +280,31 @@ class PortableTests(unittest.TestCase):
         values, wellness, _notes = portable.plan(self.path, {})
         self.assertEqual((values, wellness), ({"focus_minutes": 25}, {"sit_enabled": True}))
 
+    def test_untouched_settings_are_exported_too(self):
+        out = portable.collect({"quota_alerts": "false"})["settings"]
+        self.assertEqual(set(out), set(portable.KEYS))
+        self.assertEqual((out["accent_color"], out["quota_alerts"], out["pace_alerts"]), ("#d65c8c", False, False))
+        self.assertTrue(portable.collect({})["settings"]["pace_alerts"])
+
+    def test_defaults_match_the_code(self):
+        import re
+        seen = {}
+        for name in ("window.py", "strip.py", "panel.py", "dashboard.py"):
+            with open(os.path.join(SRC, "petapp", name), encoding="utf-8") as fh:
+                for key, val in re.findall(r"""(?:settings|\bst)\.value\(["']([a-z0-9_]+)["'], ("[^"]*"|-?[0-9.]+|True|False)[,)]""",
+                                           fh.read()):
+                    seen.setdefault(key, set()).add(val)
+        checked = 0
+        for key in portable.KEYS & set(seen):
+            for text in seen[key]:
+                val = {"True": True, "False": False}.get(text, text.strip('"') if text.startswith('"') else None)
+                val = float(text) if val is None else val
+                if val == "" and key in ("strip_layout", "providers"):
+                    continue
+                self.assertEqual(portable.DEFAULTS[key], val, key)
+                checked += 1
+        self.assertGreater(checked, 40)
+
     def test_every_setting_is_sorted_into_one_of_the_lists(self):
         """新加一项设置时，要想清楚它跟不跟着搬。"""
         import re
@@ -364,6 +404,15 @@ class BalanceTests(unittest.TestCase):
         self.assertEqual(len(said), 2)
         start()
         self.assertEqual(len(said), 3)
+
+    def test_errors_inside_a_200_reply(self):
+        for data, kind in (({"code": 401, "msg": "令牌已过期或验证不正确", "success": False}, "key"),
+                           ({"base_resp": {"status_code": 1004, "status_msg": "cookie is missing, log in again"}}, "key"),
+                           ({"code": 500, "msg": "busy"}, "server"), ({"code": 200, "data": {}}, "parse")):
+            with self.assertRaises(P.ProviderError) as got:
+                custom.fetch_custom_window("https://x", {}, "data.availableBalance",
+                                           opener=lambda req, timeout=None, d=data: io.BytesIO(json.dumps(d).encode()))
+            self.assertEqual(got.exception.kind, kind, data)
 
     def test_presets_read_the_documented_fields(self):
         presets = {k: c for k, _label, c in custom.PRESETS}

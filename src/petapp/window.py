@@ -1546,16 +1546,16 @@ class Pet(QWidget):
                 if week.get("used", 0) >= 100:
                     forecasts["claude"] = "⚠ 本周额度已耗尽"
                 elif weta and wreset and weta < wreset - now:
-                    forecasts["claude"] = f"⚠ 预计 {fmt_span(weta)} 用完"
+                    forecasts["claude"] = f"⚠ 本周额度预计 {fmt_span(weta)}后用完"
                 elif weta:
-                    forecasts["claude"] = "✓ 够用到重置"
+                    forecasts["claude"] = "✓ 本周额度够用到重置"
             elif five is not None:
                 eta = self.usage.predict("five_hour")
                 freset = five.get("resets_at")
                 if eta and freset and eta < freset - now:
-                    forecasts["claude"] = f"⚠ 预计 {fmt_span(eta)} 用完"
+                    forecasts["claude"] = f"⚠ 5 小时额度预计 {fmt_span(eta)}后用完"
                 elif eta:
-                    forecasts["claude"] = "✓ 够用到重置"
+                    forecasts["claude"] = "✓ 5 小时额度够用到重置"
         except Exception:
             pass
 

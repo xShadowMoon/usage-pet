@@ -13,7 +13,9 @@ All notable changes to **Usage Pet** (formerly Claude Pet) are documented in thi
 - **fix(alerts)**: Low Claude quota alerts are also sent to system notifications and the webhook, like those of the other platforms.
 - **fix(sync)**: The reporter for other computers no longer counts the part of a forked Codex session that was copied from the original.
 - **fix(deepseek)**: The low balance alert is not repeated after every restart.
-- **fix(custom)**: The Zhipu and MiniMax presets use the balance addresses that current third-party tools use. The old ones could not be found in any documentation. Existing entries are not changed, so pick the preset again if yours does not work. Neither has been checked with a real account yet.
+- **fix(custom)**: The Zhipu and MiniMax presets use the balance addresses that current third-party tools use. The old ones could not be found in any documentation. Existing entries are not changed, so pick the preset again if yours does not work. Neither has been checked with a real account yet, and the presets say so.
+- **fix(custom)**: Errors that an API returns inside a successful reply, as Zhipu and MiniMax do, are shown as a wrong key or a service error instead of a missing field.
+- **fix(panel)**: The forecast on the list names the limit it is about.
 
 ## v1.2.0 (2026-12-23)
 > Updating from v1.1.7 or older still runs the old update script. Close Claude Code before updating, so its hooks cannot start the pet halfway.

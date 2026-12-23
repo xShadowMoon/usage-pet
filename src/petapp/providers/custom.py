@@ -75,7 +75,7 @@ PRESETS = (
         "reset_path": "",
         "full": 50.0,
     }),
-    ("zhipu", "智谱 GLM 余额", {
+    ("zhipu", "智谱 GLM 余额（待核实）", {
         "name": "智谱 GLM",
         "method": "GET",
         "url": "https://open.bigmodel.cn/api/biz/account/query-customer-account-report",
@@ -87,7 +87,7 @@ PRESETS = (
         "reset_path": "",
         "full": 100.0,
     }),
-    ("minimax", "MiniMax 余额", {
+    ("minimax", "MiniMax 余额（待核实）", {
         "name": "MiniMax",
         "method": "GET",
         "url": "https://api.minimaxi.com/account/query_balance",
@@ -331,6 +331,22 @@ def apply_bearer_key(headers, raw_key):
     return hdrs
 
 
+def _refusal(data):
+    """有的接口出错也回 200，错误写在正文里（智谱 code 401、MiniMax base_resp）。是的话返回 ProviderError。"""
+    if not isinstance(data, dict):
+        return None
+    base = data.get("base_resp")
+    if isinstance(base, dict) and base.get("status_code"):
+        code, msg = base["status_code"], base.get("status_msg")
+    elif data.get("code") not in (None, 0, 200, "0", "200", "") or data.get("success") is False:
+        code, msg = data.get("code"), data.get("msg") or data.get("message")
+    else:
+        return None
+    bad_key = str(code) in ("401", "403", "1004", "2049")
+    said = f"：{str(msg).strip()[:80]}" if msg else ""
+    return ProviderError("key" if bad_key else "server", f"接口{'不认这个密钥' if bad_key else '没给数据'}（{code}）{said}")
+
+
 def fetch_custom_window(url, headers, path, mode="balance", unit="", reset_path="",
                         full=0.0, method="GET", body="", opener=None):
     """执行一次自定义接口拉取并返回标准窗口 dict。供 CustomProvider 和界面测试复用。"""
@@ -347,7 +363,10 @@ def fetch_custom_window(url, headers, path, mode="balance", unit="", reset_path=
         raw_body = str(body or "").strip()
         payload = raw_body if raw_body else "{}"
     data = http_json(url, headers, opener=opener, method=verb, data=payload)
-    val = eval_path_expr(data, path)
+    try:
+        val = eval_path_expr(data, path)
+    except ProviderError as err:
+        raise (_refusal(data) or err) from None
     mode = mode if mode in MODES else "balance"
     win = {"key": "value", "label": {"balance": "余额", "used": "已用", "remaining": "剩余"}[mode],
            "unit": unit}

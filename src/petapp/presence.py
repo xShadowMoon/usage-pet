@@ -18,11 +18,42 @@ _since = None               # 从什么时候起不在；None 表示在
 _back_at = 0.0
 
 
+def _session_lock_flag():
+    """问 Windows 当前会话锁没锁：True / False，问不到返回 None。"""
+    try:
+        wts = ctypes.WinDLL("wtsapi32", use_last_error=True)
+        query = wts.WTSQuerySessionInformationW
+        query.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int, ctypes.POINTER(ctypes.c_void_p),
+                          ctypes.POINTER(ctypes.c_uint32)]
+        query.restype = ctypes.c_int
+        wts.WTSFreeMemory.argtypes = [ctypes.c_void_p]
+        buf, size = ctypes.c_void_p(), ctypes.c_uint32()
+        if not query(None, 0xFFFFFFFF, 25, ctypes.byref(buf), ctypes.byref(size)):       # 当前会话，WTSSessionInfoEx
+            return None
+        try:
+            raw = ctypes.string_at(buf, size.value)
+        finally:
+            wts.WTSFreeMemory(buf)
+        return parse_session_info(raw)
+    except Exception:
+        return None
+
+
+def parse_session_info(raw):
+    """WTSINFOEXW：开头是 Level，对齐到 8 字节后依次是 SessionId、SessionState、SessionFlags（0 锁了，1 没锁）。"""
+    if len(raw) < 20 or int.from_bytes(raw[:4], "little") != 1:
+        return None
+    return {0: True, 1: False}.get(int.from_bytes(raw[16:20], "little"))
+
+
 def screen_locked():
-    """Windows 锁屏时普通程序打不开输入桌面，靠这个判断。其他系统一律当没锁。"""
+    """Windows 是不是锁屏了。其他系统一律当没锁。"""
     if not IS_WIN:
         return False
-    try:
+    locked = _session_lock_flag()
+    if locked is not None:
+        return locked
+    try:        # 问不到时退一步：输密码的界面上，普通程序打不开输入桌面（停在锁屏封面时看不出来）
         user32 = ctypes.WinDLL("user32", use_last_error=True)
         user32.OpenInputDesktop.restype = ctypes.c_void_p
         user32.CloseDesktop.argtypes = [ctypes.c_void_p]
