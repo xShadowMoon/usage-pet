@@ -158,12 +158,6 @@ DEFAULT_STATE = "idle"
 # 移动的时候用哪个动作：1 = 往右，-1 = 往左
 WALK_STATES = {1: "walk_right", -1: "walk_left"}
 
-# 右键菜单里能手动选的动作
-MENU_STATES = [
-    "idle", "sleeping", "thinking", "working", "reading",
-    "web", "waiting", "walk_left", "walk_right", "done", "failed", "patted",
-]
-
 
 # ---------------------------------------------------------------------------
 # 事件映射

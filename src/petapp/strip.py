@@ -2,7 +2,8 @@
 """屏幕顶部 / 边缘的额度条与液态玻璃浮层（参考 Token Monitor）。
 
 支持两种外观与三种停靠位置：
-- 灵动圆环（默认）：
+- 简洁（默认）：每家一个图标加一个数字，快用完时才变色并显示倒计时；悬停出文字说明，点一下打开面板清单；
+- 灵动圆环：
   - 顶部居中胶囊 / 左右屏幕边缘竖条（Edge Dock），展示今日用量、各平台圆环进度、活跃会话与实时 tok/s；
   - 鼠标悬停或点击展开磨砂玻璃浮层：各平台双列额度条、重置倒计时、耗尽预测、运行中会话、今日/本月汇总卡。
 - 经典细条：
@@ -19,13 +20,13 @@ import datetime
 import json
 import time
 
-from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import (QAction, QColor, QFont, QFontMetrics, QLinearGradient,
                            QPainter, QPainterPath, QPen)
 from PySide6.QtWidgets import QApplication, QMenu, QWidget
 
 from . import brand_icons, winutil
-from .common import (BAD, GOOD, WARN, WEEK, WEEKDAYS, fmt_clock, fmt_hm, fmt_money, fmt_tokens,
+from .common import (BAD, GOOD, WARN, WEEK, WEEKDAYS, fmt_clock, fmt_hm, fmt_money, fmt_span, fmt_tokens,
                      get_accent_color, get_theme, is_dark_theme, is_glass_theme, palette, provider_rgb)
 from .providers import win_value_text
 
@@ -73,6 +74,15 @@ CLASSIC_H = SIZE_PRESETS["sm"]["classic_h"]
 AUTO_HIDE_H = 5
 AUTO_HIDE_W = 132
 EDGE_DOCK_W = 76
+STRIP_STYLES = ("simple", "ring", "classic")
+SIMPLE_SIZES = {            # 简洁样式：图标边长、数字字号、低额倒计时字号
+    "sm": (15, 12, 10),
+    "md": (18, 13, 11),
+    "lg": (22, 15, 12),
+}
+SIMPLE_DOCK_W = 54
+LOW_FRAC = 0.2              # 剩这么多以下，数字才变色
+OUT_FRAC = 0.05
 POPOVER_W = 360
 POPOVER_GAP = 8
 PAD = 9
@@ -153,6 +163,41 @@ def short_reset_clock(ts, now=None):
     return f"{lt.tm_mon}/{lt.tm_mday}"
 
 
+def low_state(frac, level):
+    """额度算不算紧张："low" 快用完 / "out" 基本没了 / "" 正常。余额没有比例，看提供方给的档位。"""
+    if frac is not None:
+        if frac <= OUT_FRAC:
+            return "out"
+        return "low" if frac <= LOW_FRAC else ""
+    return "low" if level == "bad" else ""
+
+
+def low_rgb(state, dark=None):
+    """紧张时的文字颜色；浅色底上用深一档的，保证小字看得清。"""
+    if dark is None:
+        dark = is_dark_theme()
+    if state == "out":
+        return (240, 110, 112) if dark else (200, 52, 58)
+    return (240, 176, 72) if dark else (168, 98, 0)
+
+
+def simple_cell(cell, show_countdown=True):
+    """简洁样式的一格：一个数字；只有快用完时才带颜色和倒计时。周额度更紧时改显示周额度。"""
+    if cell["grey"]:
+        return {"text": "…" if cell["reason"] == "等数据" else "–", "note": "", "short_note": "", "low": ""}
+    text = cell["short_value"] or cell["value"]
+    low = low_state(cell["frac"], cell["level"])
+    left, short_left = cell.get("reset_span") or "", cell.get("countdown") or ""
+    week = cell.get("week_frac")
+    if week is not None and cell["frac"] is not None and week < cell["frac"] and low_state(week, ""):
+        text = f"周 {cell['week_short_value']}"
+        low = low_state(week, "")
+        left, short_left = cell.get("week_reset_span") or "", cell.get("week_countdown") or ""
+    show = bool(low and left and show_countdown)
+    return {"text": text, "low": low, "note": f"{left}后重置" if show else "",
+            "short_note": short_left if show else ""}
+
+
 def cell_model(state, now=None, countdown=True):
     """一个提供方的状态 -> 格子里要画的东西。纯函数，方便测。"""
     now = time.time() if now is None else now
@@ -181,6 +226,8 @@ def cell_model(state, now=None, countdown=True):
         "week_label": "",
         "week_countdown": "",
         "week_reset_clock": "",
+        "reset_span": "",
+        "week_reset_span": "",
         "rows": [],
         "age": age_text(state.get("age")),
         "short_age": short_age(state.get("age")),
@@ -194,6 +241,7 @@ def cell_model(state, now=None, countdown=True):
         if countdown and reset and reset > now:
             cell["countdown"] = fmt_hm(reset - now)
             cell["reset_clock"] = short_reset_clock(reset, now)
+            cell["reset_span"] = fmt_span(reset - now)
     if sec is not None and sec.get("frac") is not None:
         cell["week_frac"] = sec.get("frac")
         cell["week_short_value"] = short_win_value(sec)
@@ -203,6 +251,7 @@ def cell_model(state, now=None, countdown=True):
         if countdown and wreset and wreset > now:
             cell["week_countdown"] = fmt_hm(wreset - now)
             cell["week_reset_clock"] = short_reset_clock(wreset, now)
+            cell["week_reset_span"] = fmt_span(wreset - now)
     for w in wins:
         line = {
             "key": w.get("key") or "",
@@ -236,7 +285,7 @@ class StripPrefs:
         self.auto_hide = _bool(settings.value("strip_auto_hide", False))
         self.screen = str(settings.value("strip_screen", "") or "")
         style = str(settings.value("strip_style", "ring") or "ring").lower()
-        self.style = style if style in ("ring", "classic") else "ring"
+        self.style = style if style in STRIP_STYLES else "ring"
         dock = str(settings.value("strip_dock", "top") or "top").lower()
         self.dock = dock if dock in ("top", "right", "left") else "top"
         sz = str(settings.value("strip_size", "sm") or "sm").lower()
@@ -327,6 +376,7 @@ class QuotaStrip(QWidget):
                             | Qt.WindowDoesNotAcceptFocus | Qt.NoDropShadowWindowHint)
         self.setAttribute(Qt.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WA_ShowWithoutActivating, True)
+        self.setAttribute(Qt.WA_AlwaysShowToolTips, True)
         self.setMouseTracking(True)
         self.providers = providers          # 可调用：返回 {id: Provider}
         self.stats_fn = stats_fn            # 可选：返回今日/本月/会话/速率/预测快照
@@ -520,7 +570,7 @@ class QuotaStrip(QWidget):
         self.apply_visibility()
 
     def set_style(self, style):
-        target = style if style in ("ring", "classic") else "ring"
+        target = style if style in STRIP_STYLES else "ring"
         if target != self.prefs.style:
             self.prefs.style = target
             self.prefs.save()
@@ -560,7 +610,11 @@ class QuotaStrip(QWidget):
     # ---------------- 尺寸和位置 ----------------
 
     def _is_edge_dock(self):
-        return self.prefs.style == "ring" and self.prefs.dock in ("right", "left")
+        return self.prefs.style in ("ring", "simple") and self.prefs.dock in ("right", "left")
+
+    def _pop_open(self):
+        """悬停详情浮层是否开着。简洁样式没有浮层，详情都在面板里。"""
+        return self.expanded and self.prefs.style != "simple"
 
     def _is_slim_hidden(self):
         return self.prefs.auto_hide and not self.expanded
@@ -744,6 +798,10 @@ class QuotaStrip(QWidget):
             self.place()
             return
 
+        if self.prefs.style == "simple":
+            self._relayout_simple()
+            return
+
         # --- 模式 1：经典细条 ---
         if self.prefs.style == "classic":
             widths = [self._classic_cell_width(c) for c in self.cells]
@@ -832,6 +890,56 @@ class QuotaStrip(QWidget):
             self.resize(int(w), int(h))
         self.place()
 
+    def _simple_metrics(self):
+        icon, val_px, note_px = SIMPLE_SIZES.get(self.prefs.size, SIMPLE_SIZES["sm"])
+        f_val, f_note = QFont(self._bold), QFont(self._small)
+        f_val.setPixelSize(val_px)
+        f_note.setPixelSize(note_px)
+        return icon, f_val, f_note
+
+    def _relayout_simple(self):
+        """简洁样式：品牌图标加一个数字，没有分隔线、今日用量和会话。"""
+        icon, f_val, f_note = self._simple_metrics()
+        fv, fn = QFontMetrics(f_val), QFontMetrics(f_note)
+        if self._is_edge_dock():
+            y = 8
+            for cell in self.cells:
+                it = simple_cell(cell, self.prefs.countdown)
+                step = icon + fv.height() + 14 + (fn.height() if it["short_note"] else 0)
+                if self._ring_name_text(cell):
+                    step += fn.height()
+                self._rects.append((QRectF(0, y, SIMPLE_DOCK_W, step), cell))
+                y += step
+            w, h = SIMPLE_DOCK_W, max(48, y + 8)
+            self._dock_rect = QRectF(0, 0, w, h)
+        else:
+            h = self._size_cfg()["h"]
+            x = 5.0
+            for cell in self.cells:
+                it = simple_cell(cell, self.prefs.countdown)
+                cw = 8 + icon + 6 + fv.horizontalAdvance(it["text"]) + 9
+                if self._ring_name_text(cell):
+                    cw += fn.horizontalAdvance(self._ring_name_text(cell)) + 5
+                if it["note"]:
+                    cw += 6 + fn.horizontalAdvance(it["note"])
+                self._rects.append((QRectF(x, 0, cw, h), cell))
+                x += cw
+            w = max(48, x + 5)
+        if (int(w), int(h)) != (self.width(), self.height()):
+            self.resize(int(w), int(h))
+        self.place()
+
+    @staticmethod
+    def _cell_tip(cell):
+        """简洁样式悬停时的说明，把省掉的明细补上。"""
+        if cell["grey"]:
+            return f"{cell['name']}：{cell['reason']}"
+        lines = [cell["name"]]
+        for row in cell["rows"]:
+            reset = f"，{row['reset']}" if row["reset"] else ""
+            lines.append(f"{row['label']} {row['value']}{reset}")
+        return "\n".join(lines)
+
     def _layout_popover_hitboxes(self):
         pr = self._pop_rect
         if pr is None:
@@ -870,7 +978,7 @@ class QuotaStrip(QWidget):
             (geo.x(), geo.y(), geo.width(), geo.height()),
             self.width(),
             self.prefs.offset,
-            dock=self.prefs.dock if self.prefs.style == "ring" else "top",
+            dock=self.prefs.dock if self.prefs.style in ("ring", "simple") else "top",
             height=self.height(),
         )
         if pt != self.pos():
@@ -889,7 +997,7 @@ class QuotaStrip(QWidget):
             mode = get_theme() if is_glass_theme() else "none"
             if mode in ("glass_dark", "glass_light") and not self._is_slim_hidden():
                 # 边缘展开（左右两块拼成）或收起圆形胶囊时关闭 DWM 矩形 blur，避免 Win11 8px 方圆角从 16px 胶囊外探出
-                if (self._is_edge_dock() and self.expanded) or (not self.expanded and not self._is_edge_dock()):
+                if self._pop_open() == self._is_edge_dock():
                     winutil.apply_glass_effect(int(self.winId()), "none")
                 else:
                     rad = int(8 * dpr)
@@ -958,6 +1066,7 @@ class QuotaStrip(QWidget):
         hid = cell["id"] if cell else ("__summary__" if (self._summary_rect and self._summary_rect.contains(event.position())) else None)
         if hid != self._hover_id:
             self._hover_id = hid
+            self.setToolTip(self._cell_tip(cell) if cell and self.prefs.style == "simple" else "")
             self.setCursor(Qt.PointingHandCursor if hid else Qt.ArrowCursor)
             self.update()
 
@@ -982,7 +1091,7 @@ class QuotaStrip(QWidget):
             self._dragged = False
             self._remember_position()
             return
-        if not self.expanded:
+        if not self.expanded and (self.prefs.style != "simple" or self.prefs.auto_hide):
             self.set_expanded(True)
             return
         pos = event.position()
@@ -1003,6 +1112,17 @@ class QuotaStrip(QWidget):
             if rect.contains(pos):
                 return cell
         return None
+
+    def cell_geometry(self, pid=""):
+        """某一家的格子在屏幕上的位置；找不到就用整条的。"""
+        for rect, cell in self._rects:
+            if cell["id"] == pid:
+                r = rect.toRect()
+                return QRect(self.mapToGlobal(r.topLeft()), r.size())
+        return self.frameGeometry()
+
+    def dock_side(self):
+        return self.prefs.dock if self._is_edge_dock() else "top"
 
     def _remember_position(self):
         """拖完记住在哪块屏幕和相对偏移；拖到左右边缘自动吸附。"""
@@ -1046,9 +1166,13 @@ class QuotaStrip(QWidget):
         return [(pid, active[pid][0], pid not in self.prefs.hidden) for pid in ids]
 
     def build_menu(self, cell=None):
-        menu = QMenu(self)
+        root = QMenu(self)
+        simple = self.prefs.style == "simple"
+        menu = root
         active = self._active_providers()
         ids = self.prefs.arrange(list(active))
+        if simple:                      # 简洁样式的菜单也只留常用两项，其余收进「更多」
+            menu = QMenu("更多", root)
         if cell is not None and cell.get("id") in ids:
             cid = cell["id"]
             cname = active[cid][0].name
@@ -1072,13 +1196,13 @@ class QuotaStrip(QWidget):
                     act_first = QAction(f"⇤ 把「{cname}」置顶最左", menu)
                     act_first.triggered.connect(lambda _=False, p=cid: self.move_provider_to(p, 0))
                     menu.addAction(act_first)
-            act_hide = QAction(f"隐藏「{cname}」", menu)
+            act_hide = QAction(f"隐藏「{cname}」", root)
             act_hide.triggered.connect(lambda _=False, p=cid: self._toggle_provider(p, False))
-            menu.addAction(act_hide)
-            menu.addSeparator()
+            root.addAction(act_hide)
+            root.addSeparator()
 
         style_menu = menu.addMenu("外观样式")
-        for key, label in (("ring", "灵动圆环（Token Monitor）"), ("classic", "经典细条")):
+        for key, label in (("simple", "简洁"), ("ring", "灵动圆环（Token Monitor）"), ("classic", "经典细条")):
             act = QAction(label, style_menu)
             act.setCheckable(True)
             act.setChecked(self.prefs.style == key)
@@ -1134,16 +1258,17 @@ class QuotaStrip(QWidget):
         act.setChecked(self.prefs.auto_hide)
         act.triggered.connect(self._toggle_auto_hide)
         menu.addAction(act)
-        act = QAction("显示今日用量", menu)
-        act.setCheckable(True)
-        act.setChecked(self.prefs.show_today)
-        act.triggered.connect(self._toggle_show_today)
-        menu.addAction(act)
-        act = QAction("显示活跃会话", menu)
-        act.setCheckable(True)
-        act.setChecked(self.prefs.show_sessions)
-        act.triggered.connect(self._toggle_show_sessions)
-        menu.addAction(act)
+        if not simple:                  # 简洁样式不显示这两项
+            act = QAction("显示今日用量", menu)
+            act.setCheckable(True)
+            act.setChecked(self.prefs.show_today)
+            act.triggered.connect(self._toggle_show_today)
+            menu.addAction(act)
+            act = QAction("显示活跃会话", menu)
+            act.setCheckable(True)
+            act.setChecked(self.prefs.show_sessions)
+            act.triggered.connect(self._toggle_show_sessions)
+            menu.addAction(act)
         screens = QApplication.screens()
         if len(screens) > 1:
             where = menu.addMenu("切换显示器")
@@ -1158,11 +1283,14 @@ class QuotaStrip(QWidget):
         act = QAction("居中置顶", menu)
         act.triggered.connect(self._reset_position)
         menu.addAction(act)
-        menu.addSeparator()
-        act = QAction("隐藏额度条", menu)
+        if simple:
+            root.addMenu(menu)
+        else:
+            root.addSeparator()
+        act = QAction("隐藏额度条", root)
         act.triggered.connect(lambda: (self.set_enabled(False), self.closed.emit()))
-        menu.addAction(act)
-        return menu
+        root.addAction(act)
+        return root
 
     def _toggle_provider(self, pid, on):
         if on:
@@ -1427,6 +1555,11 @@ class QuotaStrip(QWidget):
             p.end()
             return
 
+        if self.prefs.style == "simple":
+            self._paint_simple(p, pal)
+            p.end()
+            return
+
         if self.prefs.style == "classic":
             self._paint_classic(p, pal)
             p.end()
@@ -1445,6 +1578,55 @@ class QuotaStrip(QWidget):
         elif self._pop_rect is not None:
             self._paint_glass_popover(p, self._pop_rect, pal)
         p.end()
+
+    # ---------------- 简洁样式 ----------------
+
+    def _paint_simple(self, p, pal):
+        icon, f_val, f_note = self._simple_metrics()
+        fv, fn = QFontMetrics(f_val), QFontMetrics(f_note)
+        edge = self._is_edge_dock()
+        r = QRectF(self.rect())
+        dark = bool(pal.get("dark"))
+        if not pal.get("glass"):        # 边框用中性色，不和数字抢眼
+            pal = dict(pal, border=(255, 255, 255, 40) if dark else (0, 0, 0, 30))
+        self._paint_surface(p, r, 16 if edge else r.height() / 2.0, pal)
+        for rect, cell in self._rects:
+            it = simple_cell(cell, self.prefs.countdown)
+            if self._hover_id == cell["id"]:
+                hl = rect.adjusted(4, 2, -4, -2) if edge else rect.adjusted(0, 3, 0, -3)
+                rad = 10 if edge else hl.height() / 2.0
+                p.setPen(Qt.NoPen)
+                p.setBrush(QColor(255, 255, 255, 26) if dark else QColor(0, 0, 0, 16))
+                p.drawRoundedRect(hl, rad, rad)
+            kind, name = cell.get("kind") or cell["id"], cell.get("name") or ""
+            ink = pal["grey"] if cell["grey"] else (low_rgb(it["low"], dark) if it["low"] else pal["ink"])
+            label = self._ring_name_text(cell)
+            if edge:
+                y = rect.top() + 6
+                brand_icons.paint_brand_icon(p, kind, QRectF(rect.center().x() - icon / 2.0, y, icon, icon),
+                                             grey=cell["grey"], name=name)
+                y += icon + 2
+                lines = [(label, f_note, fn, pal["muted"]), (it["text"], f_val, fv, ink),
+                         (it["short_note"], f_note, fn, ink)]
+                for text, font, fm, rgb in lines:
+                    if text:
+                        p.setFont(font)
+                        p.setPen(QColor(*rgb))
+                        p.drawText(QRectF(rect.left(), y, rect.width(), fm.height()), Qt.AlignCenter, text)
+                        y += fm.height()
+                continue
+            x = rect.left() + 8
+            brand_icons.paint_brand_icon(p, kind, QRectF(x, (r.height() - icon) / 2.0, icon, icon),
+                                         grey=cell["grey"], name=name)
+            x += icon + 6
+            for text, font, fm, rgb, gap in ((label, f_note, fn, pal["muted"], 5), (it["text"], f_val, fv, ink, 6),
+                                             (it["note"], f_note, fn, ink, 0)):
+                if text:
+                    p.setFont(font)
+                    p.setPen(QColor(*rgb))
+                    tw = fm.horizontalAdvance(text)
+                    p.drawText(QRectF(x, 0, tw + 3, r.height()), Qt.AlignLeft | Qt.AlignVCenter, text)
+                    x += tw + gap
 
     # ---------------- 顶部灵动双半圆胶囊（支持小 / 中 / 大 3 档尺寸） ----------------
 

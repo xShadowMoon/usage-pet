@@ -29,7 +29,7 @@ Click **`＋`** in the panel's provider bar to enable or configure additional pr
 - **Gemini (Antigravity)**: Zero-config local RPC discovery when `agy` CLI or Antigravity desktop is running, with optional Google OAuth PKCE login fallback.
 - **DeepSeek**: Paste your API key (stored in Windows Credential Manager, never logged or displayed in plain text). Automatically prioritizes currencies with non-zero balance and hides `$0.00` balances.
 - **Custom HTTP APIs**: Built-in presets for **OpenRouter**, **NewAPI / OneAPI (USD & CNY)**, **SiliconFlow**, **Moonshot / Kimi**, **Zhipu**, **MiniMax**, **DeepSeek #2**, and **OpenAI Subscription**. Supports `GET` / `POST`, custom headers, safe arithmetic JSON-path formulas, reset timestamp paths, and live connection diagnostics.
-- **Top Quota Strip Reordering**: Open **Settings (`⚙`) → Top Quota Strip** to toggle visibility and **drag-and-drop (`⠿`)** providers directly, or right-click any cell on the top bar.
+- **Top Quota Strip Reordering**: Open **Settings (`⚙`) → 顶部条、密钥与连接** to toggle visibility and **drag-and-drop (`⠿`)** providers directly, or right-click any cell on the top bar.
 - **Global Proxy & Alerts**: Configure an HTTP/SOCKS proxy for external quota APIs (never affects local loopback RPC or LAN sync), low-quota thresholds, 5h full-recovery cheers, daily/monthly budget alerts, and async **Webhook notifications** (Feishu/Lark, WeCom, DingTalk, Discord, Slack).
 
 ## 3. In-App Multi-Device Usage Sync

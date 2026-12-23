@@ -1002,7 +1002,7 @@ class UnifiedStatsPage(QWidget):
         sections = data.get("platform_sections") or []
         if not sections:
             empty_box, eb = _box()
-            eb.addWidget(_lab("暂无已接入平台的统计或额度记录，可点上方「＋ 平台」启用。", "sub", wrap=True))
+            eb.addWidget(_lab("暂无已接入平台的统计或额度记录，可在设置的「AI 平台」里添加。", "sub", wrap=True))
             self.tool_lay.addWidget(empty_box)
         else:
             for sec in sections:

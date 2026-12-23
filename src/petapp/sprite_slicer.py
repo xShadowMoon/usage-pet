@@ -8,7 +8,7 @@
 常见用法：
     1. 将 AI 生成的 3x3 像素九宫格精灵表一键切成 assets/01_dizzy.gif ~ 09_walk_left.gif；
     2. 将 1x4 走路精灵条切成 08_walk_right.gif（并自动镜像生成 09_walk_left.gif）；
-    3. 支持通过命令行 `pet.bat slice <图片路径>` 或右键菜单「从 AI 精灵表导入…」调用。
+    3. 支持通过命令行 `pet.bat slice <图片路径>` 或设置 →「桌宠与皮肤」→「切精灵表」调用。
 """
 
 import collections

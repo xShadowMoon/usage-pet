@@ -19,7 +19,6 @@ from collections import OrderedDict
 from PySide6.QtCore import QPoint, QRect, QRectF, QSettings, QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import (
     QAction,
-    QActionGroup,
     QColor,
     QCursor,
     QDesktopServices,
@@ -39,7 +38,7 @@ from .approval import ApprovalCard
 from .bubble import Bubble, WhatsNewCard
 from .common import (ACCENT_DEFAULT, APP_DIR, APP_VERSION, ASSET_DIR, DATA_DIR, DEFAULT_ASSET_DIR,
                      GLASS_OPACITY_DEFAULT, accent_palette, data_path, fmt_clock, fmt_money, fmt_span, fmt_tokens,
-                     get_theme, load_json, set_accent_color, set_glass_opacity, set_proxy, set_theme, style_menu)
+                     get_theme, is_dark_theme, load_json, set_accent_color, set_glass_opacity, set_proxy, set_theme, style_menu)
 from .codex import CodexMonitor
 from .hud import QuotaHud
 from .server import BRIDGE, PENDING, STATUS, EventServer
@@ -49,7 +48,6 @@ from .states import (
     DEFAULT_STATE,
     EVENT_MAP,
     LOCAL_EVENTS,
-    MENU_STATES,
     STATES,
     WALK_STATES,
 )
@@ -59,7 +57,7 @@ from . import sync_hub
 from .secret_store import SecretStore
 from .strip import QuotaStrip
 from .usage import UsageHub, cost_for_tokens
-from .wellness import WellnessStore, fmt_mmss
+from .wellness import WellnessStore
 from .wellness_ui import MiniTimerPill, ReminderCard
 import threading
 
@@ -91,7 +89,6 @@ def _hour(value, default):
 
 SCALE_CHOICES = [0.45, 0.6, 0.75, 0.9, 1.1, 1.35]
 
-FOCUS_CHOICES = [15, 25, 45, 60]   # 专注模式可选的时长（分钟）
 FOCUS_REST_MIN = 5                 # 每段专注之后休息多久
 CLAUDE_HOLD_S = 90                 # Claude Code 刚有动静的这段时间里，本地感知先让路
 WORK_STATES = frozenset({"thinking", "working", "running", "reading", "web", "agent"})
@@ -200,6 +197,7 @@ class Pet(QWidget):
         self.dnd = st.value("dnd", False, type=bool)
         self.privacy = st.value("privacy", False, type=bool)
         self.sound_on = st.value("sound", False, type=bool)
+        self.task_alerts_on = st.value("task_alerts", True, type=bool)
         self.idle_cleanup_min = int(st.value("idle_cleanup", 30))
         if st.contains("codex"):
             self.codex_on = st.value("codex", True, type=bool)
@@ -207,7 +205,10 @@ class Pet(QWidget):
             self.codex_on = os.path.isdir(os.path.join(os.path.expanduser("~"), ".codex"))
         self.pixel_sharp = st.value("pixel_sharp", True, type=bool)
         self.skin = str(st.value("skin", "default") or "default")
-        self.theme = set_theme(st.value("theme", "light"))
+        self.theme_auto = st.value("theme_auto", False, type=bool)
+        self.theme = set_theme(self._system_theme(st.value("theme", "light")) if self.theme_auto
+                               else st.value("theme", "light"))
+        self._watch_system_theme()
         self.accent_color = set_accent_color(st.value("accent_color", ACCENT_DEFAULT))
         self.glass_opacity = set_glass_opacity(st.value("glass_opacity", GLASS_OPACITY_DEFAULT))
         self.dialogue_pack = str(st.value("dialogue_pack", "default") or "default")
@@ -232,7 +233,9 @@ class Pet(QWidget):
         self.monthly_budget_usd = float(st.value("monthly_budget_usd", 0.0) or 0.0)
         self._budget_alert_month = str(st.value("budget_alert_month", "") or "")
         self._boss_hidden = False
-        self._pet_only_hidden = False
+        # 设置里选了「只要顶部条」：开机就不露面。没有顶部条时不算数，免得桌面上什么都找不到
+        self._pet_only_hidden = bool(self.ai_mode_on and st.value("pet_hidden", False, type=bool)
+                                     and st.value("strip", True, type=bool))
         self._menu_open = False
         set_proxy(st.value("proxy_url", ""))
         self._paint_sig = None
@@ -397,13 +400,14 @@ class Pet(QWidget):
         self.providers = {}
         if self.ai_mode_on:
             self.rebuild_providers()
+        self._migrate_simple_ui()
         self.strip = QuotaStrip(
             lambda: self.providers,
             self.settings,
             stats_fn=self._strip_stats_snapshot,
             suppressed_fn=lambda: (not getattr(self, "ai_mode_on", True)) or getattr(self, "_boss_hidden", False),
         )
-        self.strip.open_page.connect(self.open_provider_page)
+        self.strip.open_page.connect(self.open_from_strip)
         self.strip.open_dashboard.connect(lambda: self.open_panel(force_show=True, tab="dashboard"))
         self.strip.order_changed.connect(self._on_strip_order_changed)
         if self.ai_mode_on:
@@ -812,7 +816,8 @@ class Pet(QWidget):
                 text = f"[{tag}] {text}"
             elif is_codex:
                 text = f"[Codex] {text}"
-        if self.dnd or self.card.isVisible():
+        muted = not self.task_alerts_on and (rule["state"] == "waiting" or event == "done")
+        if self.dnd or self.card.isVisible() or muted:
             text = ""
 
         others_waiting = any(w is not s for w in self.tracker.waiting())
@@ -831,9 +836,9 @@ class Pet(QWidget):
 
         if rule["state"] == "waiting":
             self.jump_cooldown = 0.0
-            self._beep("waiting")
+            self._task_beep("waiting")
         elif event == "done":
-            self._beep("done")
+            self._task_beep("done")
 
     def _event_text(self, event, rule, upd):
         if event == "done":
@@ -922,9 +927,10 @@ class Pet(QWidget):
         self.base_state = "waiting"
         self._apply_state("waiting")
         self.jump_cooldown = 0.0
-        self._beep("waiting")
+        self._task_beep("waiting")
         tool_name = str(p.get("tool_name") or "操作")
-        self.notify_external("等待确认", f"Claude 正在等待你确认：{tool_name}", event="permission")
+        if self.task_alerts_on:
+            self.notify_external("等待确认", f"Claude 正在等待你确认：{tool_name}", event="permission")
         self._refresh_views()
 
     def _show_next_card(self):
@@ -1387,7 +1393,8 @@ class Pet(QWidget):
         if kind == "base" and pet_state != "idle":
             self._agent_states[key] = (pet_state, now)
         msg = default_msg if self.privacy else (clip(title, 34) if title else default_msg)
-        bubble = "" if (self.dnd or self.card.isVisible()) else f"[{clip(agent_name, 12)}] {msg}"
+        muted = not self.task_alerts_on and state in ("waiting", "done", "success")
+        bubble = "" if (self.dnd or self.card.isVisible() or muted) else f"[{clip(agent_name, 12)}] {msg}"
         if not self.pending:
             if kind == "once":
                 self.base_state = self._derived_base() or "idle"
@@ -1404,9 +1411,9 @@ class Pet(QWidget):
                           result="skipped", detail="approval_pending")
         if state == "waiting":
             self.jump_cooldown = 0.0
-            self._beep("waiting")
+            self._task_beep("waiting")
         elif state in ("done", "success"):
-            self._beep("done")
+            self._task_beep("done")
         self._on_extra_usage_updated()
         self._refresh_views()
 
@@ -1559,22 +1566,45 @@ class Pet(QWidget):
     def set_strip_on(self, on):
         self.strip.set_enabled(on)
 
-    def open_panel(self, force_show=False, tab=None):
+    def desktop_show(self):
+        """桌面上现在放着什么：strip 只有顶部条 / pet 只有桌宠 / both 都有。"""
+        strip_on = bool(self.strip.prefs.enabled)
+        if self._pet_only_hidden:
+            return "strip" if strip_on else ""
+        return "both" if strip_on else "pet"
+
+    def set_desktop_show(self, mode):
+        self.set_strip_on(mode in ("strip", "both"))
+        want_hidden = mode == "strip"
+        if want_hidden != self._pet_only_hidden:
+            self.set_pet_only_hidden(want_hidden)
+
+    def open_from_strip(self, _page, pid=""):
+        """点顶部条上的一家：清单在条下面打开并展开这一家，再点一次收起。"""
+        panel = self.panel
+        if panel is not None and panel.isVisible() and panel.is_showing_provider(pid):
+            panel.hide()
+            return
+        self._ensure_panel()
+        self.panel.show_home(expand=pid)
+        self.panel.show_beside(self.strip.cell_geometry(pid), self.strip.dock_side())
+        self.usage.refresh_quota()
+
+    def _ensure_panel(self):
         from .panel import UsagePanel
         if self.panel is None:
             self.panel = UsagePanel(self.usage, self)
             self._sync_update_badge()
+
+    def open_panel(self, force_show=False, tab=None):
+        self._ensure_panel()
         if self.panel.isVisible() and not force_show and tab is None:
             self.panel.hide()
             return
         if tab is not None:
             self.panel.show_tab(tab)
-        elif not getattr(self, "ai_mode_on", True):
-            self.panel.show_tab("wellness")
-        elif getattr(self.panel, "section", "") == "settings":
-            prov = getattr(self.panel, "provider", "claude") or "claude"
-            sec = (getattr(self.panel, "sections", None) or {}).get(prov, "quota")
-            self.panel.navigate(prov, sec)
+        else:
+            self.panel.show_home()
         self.panel.show_near(self.frameGeometry())
         if getattr(self, "ai_mode_on", True):
             self.usage.refresh_quota()
@@ -2564,6 +2594,11 @@ class Pet(QWidget):
             end_hour=int(getattr(self, "quiet_end_hour", 8)),
         )
 
+    def _task_beep(self, kind):
+        """任务做完或等确认时的提示音；关掉「任务提醒」后不响。"""
+        if self.task_alerts_on:
+            self._beep(kind)
+
     def _beep(self, kind):
         if not self.sound_on or self.dnd or self.is_quiet_now() or not sys.platform.startswith("win"):
             return
@@ -2841,7 +2876,7 @@ class Pet(QWidget):
             self.walk_target = None
 
         # 等确认的时候原地蹦两下叫你
-        if self.base_state == "waiting":
+        if self.base_state == "waiting" and self.task_alerts_on:
             self.jump_cooldown -= dt
             if self.jump_cooldown <= 0:
                 self.jump_cooldown = 1.1
@@ -3224,30 +3259,6 @@ class Pet(QWidget):
     # 菜单
     # ==================================================================
 
-    def _info(self, menu, text):
-        act = QAction(text, menu)
-        act.setEnabled(False)
-        menu.addAction(act)
-
-    def _check(self, menu, label, attr, key):
-        act = QAction(label, menu)
-        act.setCheckable(True)
-        act.setChecked(bool(getattr(self, attr)))
-        act.toggled.connect(lambda checked, a=attr, k=key: self._toggle(a, k, checked))
-        menu.addAction(act)
-        return act
-
-    def _radio(self, menu, choices, current, slot):
-        group = QActionGroup(menu)
-        group.setExclusive(True)
-        for value, label in choices:
-            act = QAction(label, menu)
-            act.setCheckable(True)
-            act.setChecked(value == current)
-            act.triggered.connect(lambda _=False, v=value: slot(v))
-            group.addAction(act)
-            menu.addAction(act)
-
     def _sessions_line(self):
         n = len(self.tracker.sessions)
         if not n:
@@ -3269,7 +3280,48 @@ class Pet(QWidget):
         if getattr(self, "whats_new_card", None) is not None:
             self.whats_new_card.apply_theme()
 
+    def _migrate_simple_ui(self):
+        """界面简化：老用户的顶部条换成简洁样式，只换这一次，之后随用户自己改回去。"""
+        if not self.settings.value("ui_simple_v1", False, type=bool):
+            self.settings.setValue("strip_style", "simple")
+            self.settings.setValue("ui_simple_v1", True)
+
+    @staticmethod
+    def _system_theme(current="light"):
+        """系统现在是深色还是浅色；用着玻璃主题的，换成对应的那一款玻璃。"""
+        glass = str(current or "").startswith("glass")
+        try:
+            dark = QApplication.styleHints().colorScheme() == Qt.ColorScheme.Dark
+        except AttributeError:          # Qt 6.5 之前读不到
+            dark = is_dark_theme(current)
+        if glass:
+            return "glass_dark" if dark else "glass_light"
+        return "dark" if dark else "light"
+
+    def _watch_system_theme(self):
+        try:
+            QApplication.styleHints().colorSchemeChanged.connect(self._on_system_theme)
+        except AttributeError:
+            pass
+
+    def _on_system_theme(self, _scheme=None):
+        if self.theme_auto and not getattr(self, "_quitting", False):
+            self._apply_theme_mode(self._system_theme(self.theme))
+
+    def set_theme_auto(self, on):
+        """主题跟随系统深浅色。"""
+        self.theme_auto = bool(on)
+        self.settings.setValue("theme_auto", self.theme_auto)
+        if self.theme_auto:
+            self._apply_theme_mode(self._system_theme(self.theme))
+
     def set_theme_mode(self, name):
+        """手动选一套主题，同时不再跟随系统。"""
+        self.theme_auto = False
+        self.settings.setValue("theme_auto", False)
+        self._apply_theme_mode(name)
+
+    def _apply_theme_mode(self, name):
         self.theme = set_theme(name)
         self.settings.setValue("theme", self.theme)
         if hasattr(self.hud, "apply_theme"):
@@ -3323,177 +3375,36 @@ class Pet(QWidget):
         return val
 
     def build_menu(self):
+        """右键菜单（桌宠和托盘共用）：只留常用的几项，其余都在设置里。"""
         menu = QMenu(self)
+
+        def add(parent, text, slot, checked=None):
+            act = QAction(text, parent)
+            if checked is not None:
+                act.setCheckable(True)
+                act.setChecked(bool(checked))
+            act.triggered.connect(lambda _=False: slot())
+            parent.addAction(act)
+            return act
+
         ai_on = bool(getattr(self, "ai_mode_on", True))
-        w = getattr(self, "wellness", None)
-        self._info(menu, f"当前：{STATES[self.state]['label']}{self.focus_left_text()}")
-        if ai_on:
-            self._info(menu, self.usage.brief())
-            self._info(menu, self._sessions_line())
-            self._info(menu, f"端口 {self.port}" if self.port else "端口未启动")
-        elif w is not None:
-            rec = w.today_record()
-            self._info(menu, f"💧 今日喝水 {rec['water_cups']}/{w.prefs['water_goal_cups']} 杯 · 🧍 站立 {rec['stand_count']} 次")
-        menu.addSeparator()
+        add(menu, "查看额度" if ai_on else "日常面板", lambda: self.open_panel(force_show=True))
 
-        if w is not None:
-            act_w = QAction("🌿 日常与健康面板", menu)
-            act_w.triggered.connect(lambda: self.open_panel(force_show=True, tab="wellness"))
-            menu.addAction(act_w)
-
-            rec = w.today_record()
-            act_drink = QAction(f"💧 喝了一杯 (+1)（{rec['water_cups']}/{w.prefs['water_goal_cups']}）", menu)
-            act_drink.triggered.connect(lambda: self.log_water(1))
-            menu.addAction(act_drink)
-
-            if w.stand_state in ("running", "paused"):
-                rem = fmt_mmss(w.stand_remaining_sec())
-                act_stand = QAction(f"✓ 完成站立（剩余 {rem}）", menu)
-                act_stand.triggered.connect(lambda: self.complete_stand(partial=True))
-                menu.addAction(act_stand)
-            else:
-                act_stand = QAction(f"🧍 开始站立倒计时（{w.prefs['stand_target_min']} 分钟）", menu)
-                act_stand.triggered.connect(lambda: self.start_stand())
-                menu.addAction(act_stand)
-
-            if w.prefs.get("bond_enabled", True):
-                left = w.feeds_remaining()
-                act_feed = QAction(f"🍰 投喂小点心（今日剩 {left} 次）", menu)
-                act_feed.setEnabled(left > 0)
-                act_feed.triggered.connect(self.feed_pet_snack)
-                menu.addAction(act_feed)
-            menu.addSeparator()
-
-        if ai_on:
-            act = QAction("用量面板", menu)
-            act.triggered.connect(lambda: self.open_panel(force_show=True))
-            menu.addAction(act)
-            act = QAction("统一统计看板", menu)
-            act.triggered.connect(lambda: self.open_panel(force_show=True, tab="dashboard"))
-            menu.addAction(act)
-            act = QAction("今日摘要", menu)
-            act.triggered.connect(self.show_stats)
-            menu.addAction(act)
-
-        pure_act = QAction("🐾 纯桌宠模式（关闭 AI 额度监控）", menu)
-        pure_act.setCheckable(True)
-        pure_act.setChecked(not ai_on)
-        pure_act.triggered.connect(lambda checked=False: self.set_ai_mode(not checked))
-        menu.addAction(pure_act)
-
-        from .common import THEME_LABELS, THEME_ORDER
-        theme_menu = menu.addMenu(f"主题风格（{THEME_LABELS.get(get_theme(), get_theme())}）")
-        t_grp = QActionGroup(theme_menu)
-        t_grp.setExclusive(True)
-        for tk in THEME_ORDER:
-            ta = QAction(THEME_LABELS[tk], theme_menu)
-            ta.setCheckable(True)
-            ta.setChecked(get_theme() == tk)
-            ta.triggered.connect(lambda _=False, k=tk: self.set_theme_mode(k))
-            t_grp.addAction(ta)
-            theme_menu.addAction(ta)
-        theme_menu.addSeparator()
-        next_t = QAction("快速切下一套主题", theme_menu)
-        next_t.triggered.connect(self.cycle_theme_quick)
-        theme_menu.addAction(next_t)
-
-        if ai_on:
-            pet_hide_act = QAction("仅隐藏桌宠（保留灵动岛）", menu)
-            pet_hide_act.setCheckable(True)
-            pet_hide_act.setChecked(bool(getattr(self, "_pet_only_hidden", False)))
-            pet_hide_act.triggered.connect(lambda checked=False: self.set_pet_only_hidden(checked))
-            menu.addAction(pet_hide_act)
-
-        ct_act = QAction("鼠标穿透（桌宠不拦截点击）", menu)
-        ct_act.setCheckable(True)
-        ct_act.setChecked(bool(getattr(self, "click_through_on", False)))
-        ct_act.triggered.connect(lambda checked=False: self.set_click_through(checked))
-        menu.addAction(ct_act)
-
-        dnd_act = QAction("勿扰静音", menu)
-        dnd_act.setCheckable(True)
-        dnd_act.setChecked(bool(self.dnd))
-        dnd_act.triggered.connect(lambda _=False: self.toggle_dnd_quick())
-        menu.addAction(dnd_act)
-
-        reset_pos_act = QAction("重置桌宠与面板位置", menu)
-        reset_pos_act.triggered.connect(self.reset_all_positions)
-        menu.addAction(reset_pos_act)
-        menu.addSeparator()
-
-        act_menu = menu.addMenu("切换动作")
-        group = QActionGroup(act_menu)
-        group.setExclusive(True)
-        for key in MENU_STATES:
-            act = QAction(STATES[key]["label"], act_menu)
-            act.setCheckable(True)
-            act.setChecked(key == self.state)
-            act.triggered.connect(lambda _=False, k=key: self._manual_state(k))
-            group.addAction(act)
-            act_menu.addAction(act)
-
-        skin_menu = menu.addMenu("切换皮肤")
-        sgroup = QActionGroup(skin_menu)
-        sgroup.setExclusive(True)
+        skins = menu.addMenu("换皮肤")
         cur_skin = self.anim.active_skin_id()
         for sk in self.anim.available_skins():
-            act = QAction(f"{sk['label']}（{sk['count']}）", skin_menu)
-            act.setCheckable(True)
-            act.setChecked(sk["id"] == cur_skin)
-            act.triggered.connect(lambda _=False, sid=sk["id"]: self.set_skin(sid))
-            sgroup.addAction(act)
-            skin_menu.addAction(act)
-        skin_menu.addSeparator()
-        act = QAction("导入皮肤包 (.petpkg / .zip)…", skin_menu)
-        act.triggered.connect(self.import_skin_package_interactive)
-        skin_menu.addAction(act)
-        act = QAction("导出当前皮肤包…", skin_menu)
-        act.triggered.connect(lambda _=False: self.export_skin_package_interactive())
-        skin_menu.addAction(act)
-        act = QAction("导入 AI 精灵表为新皮肤…", skin_menu)
-        act.triggered.connect(self.import_sprite_sheet)
-        skin_menu.addAction(act)
-        act = QAction("导入 GIF 文件夹为新皮肤…", skin_menu)
-        act.triggered.connect(self.import_skin_folder)
-        skin_menu.addAction(act)
+            add(skins, sk["label"], lambda sid=sk["id"]: self.set_skin(sid), sk["id"] == cur_skin)
+        skins.addSeparator()
+        add(skins, "更多皮肤设置…", lambda: self.open_settings("look"))
 
-        focus_menu = menu.addMenu("专注模式")
-        fgroup = QActionGroup(focus_menu)
-        fgroup.setExclusive(True)
-        off = QAction("关闭", focus_menu)
-        off.setCheckable(True)
-        off.setChecked(not self.focus_on)
-        off.triggered.connect(lambda _=False: self.stop_focus())
-        fgroup.addAction(off)
-        focus_menu.addAction(off)
-        for m in FOCUS_CHOICES:
-            act = QAction(f"{m} 分钟", focus_menu)
-            act.setCheckable(True)
-            act.setChecked(self.focus_on and self.focus_minutes == m)
-            act.triggered.connect(lambda _=False, v=m: self.start_focus(v))
-            fgroup.addAction(act)
-            focus_menu.addAction(act)
-        if self.focus_on:
-            focus_menu.addSeparator()
-            self._info(focus_menu, self.focus_left_text().strip("（）"))
-
+        add(menu, "勿扰", self.toggle_dnd_quick, self.dnd)
+        hidden = bool(getattr(self, "_pet_only_hidden", False))
+        add(menu, "显示桌宠" if hidden else "隐藏桌宠", self.toggle_pet_only_hide)
+        if getattr(self, "click_through_on", False):    # 穿透时桌宠点不到，托盘菜单是关掉它的地方
+            add(menu, "关闭鼠标穿透", lambda: self.set_click_through(False))
         menu.addSeparator()
-        act = QAction("设置…", menu)
-        act.triggered.connect(self.open_settings)
-        menu.addAction(act)
-        upd_label = "正在更新…" if self._updater.is_busy() else f"检查更新（v{APP_VERSION}）"
-        upd_act = QAction(upd_label, menu)
-        upd_act.setEnabled(not self._updater.is_busy())
-        upd_act.triggered.connect(self.check_updates)
-        menu.addAction(upd_act)
-
-        menu.addSeparator()
-        act = QAction("重启桌宠", menu)
-        act.triggered.connect(self.restart_app)
-        menu.addAction(act)
-        act = QAction("退出", menu)
-        act.triggered.connect(self.quit_app)
-        menu.addAction(act)
+        add(menu, "设置", self.open_settings)
+        add(menu, "退出", self.quit_app)
         style_menu(menu, self.theme)
         return menu
 
@@ -3538,15 +3449,6 @@ class Pet(QWidget):
             self.say(f"重启失败：{err}", 5000)
             return
         self.quit_app()
-
-    def _manual_state(self, key):
-        self._overlay_until = 0.0
-        self.base_state = key
-        self.walk_target = None
-        self._apply_state(key, force=True)
-        text = STATES[key].get("bubble")
-        if text:
-            self.say(text, 4000)
 
     def _toggle(self, attr, key, checked):
         setattr(self, attr, checked)
@@ -4036,8 +3938,10 @@ class Pet(QWidget):
     def restore_default_assets(self):
         self.set_skin("default")
 
-    def open_settings(self):
+    def open_settings(self, section=None):
         self.open_panel(force_show=True, tab="settings")
+        if section:
+            self.panel.show_settings(section=section)
 
     def open_data_dir(self):
         os.makedirs(DATA_DIR, exist_ok=True)
@@ -4444,9 +4348,7 @@ class Pet(QWidget):
 
     def open_whats_new_settings(self):
         self.mark_whats_new_seen()
-        from .panel import UsagePanel
-        if self.panel is None:
-            self.panel = UsagePanel(self.usage, self)
+        self._ensure_panel()
         self.panel.show_settings(section="news")
         self.panel.show_near(self.frameGeometry())
         self._sync_update_badge()
@@ -5101,6 +5003,7 @@ class Pet(QWidget):
         """仅隐藏桌宠角色本体（保留顶部灵动岛和看板入口，开会/写文档更清爽）。"""
         want = bool(hidden)
         self._pet_only_hidden = want
+        self.settings.setValue("pet_hidden", want)
         if want:
             self.bubble.dismiss()
             self.hud.hide()
@@ -5109,6 +5012,10 @@ class Pet(QWidget):
             if getattr(self, "reminder_card", None) is not None:
                 self.reminder_card.dismiss()
             self.hide()
+            strip_on = getattr(self, "strip", None) is not None and self.strip.prefs.enabled
+            if not (self.ai_mode_on and strip_on) and getattr(self, "tray", None) is not None:
+                self.tray.showMessage("Usage Pet", "桌宠藏起来了。右键任务栏的小图标，点「显示桌宠」就回来。",
+                                      QSystemTrayIcon.Information, 6000)
         else:
             self._boss_hidden = False
             self.show()
@@ -5231,7 +5138,12 @@ class Pet(QWidget):
             return False
         # 立即热重载主题、玻璃透明度、台词/静音时段、代理/提醒/预算、皮肤、数据、来源与快捷键
         new_theme = str(self.settings.value("theme", self.theme) or "light")
-        self.set_theme_mode(new_theme)
+        if self.settings.value("theme_auto", False, type=bool):
+            self.theme = new_theme
+            self.set_theme_auto(True)
+        else:
+            self.set_theme_mode(new_theme)
+        self.task_alerts_on = self.settings.value("task_alerts", True, type=bool)
         self.set_accent_color(self.settings.value("accent_color", self.accent_color))
         self.set_glass_opacity(self.settings.value("glass_opacity", self.glass_opacity))
         set_proxy(self.settings.value("proxy_url", ""))

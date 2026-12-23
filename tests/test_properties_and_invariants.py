@@ -57,6 +57,9 @@ class TestInteractionProperties(unittest.TestCase):
                 self.pet = SimpleNamespace(settings=_DummySettings())
             def frameGeometry(self):
                 return QRect(self.pos_xy[0], self.pos_xy[1], 380, 540)
+            def _is_home(self): return False
+            def finish_drag(self): UsagePanel.finish_drag(self)
+            def pos(self): return QPoint(*self.pos_xy)
             def x(self): return self.pos_xy[0]
             def y(self): return self.pos_xy[1]
             def move(self, pt):

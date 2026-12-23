@@ -15,6 +15,8 @@
 <br/>
 
 <img src="docs/screenshots/hero-overview.png" alt="Usage Pet Overview — Frosted Glass Quota Panel, Top Bar, Desktop Approval Card, and Hanaki Pixel Pet" width="960"/>
+<br/>
+<img src="docs/screenshots/simple-ui.png" alt="Top bar, quota list, settings and right-click menu" width="960"/>
 
 </div>
 
@@ -46,7 +48,7 @@ Never guess how much quota is left across **Claude Code, Codex, Gemini, DeepSeek
    - Pick your favorite **theme & pixel pet**
    - Let Usage Pet **auto-detect** your installed AI tools (1-click connect for Claude Code, Cursor, Gemini CLI; zero-config for Codex, Copilot, OpenCode, Cline)
    - Choose your desktop style: **Pet + Top Bar** / **Top Bar Only** / **Pet Only**
-3. Done! Right-click the top bar anytime to switch **Small / Medium / Large** size or dock it to the left/right screen edge.
+3. Done! Right-click the top bar → <b>更多</b> anytime to switch **Small / Medium / Large** size or dock it to the left/right screen edge.
 
 ### macOS / Linux (From Source)
 
@@ -63,7 +65,7 @@ usage-pet
 ## 📸 Feature Tour
 
 ### 1. Top Quota Strip & Edge Dock (3 Sizes + Split 5h / Weekly Arcs)
-Switch between ultra-flat **Small (`26px`)** that stays clear of browser tabs, balanced **Medium (`34px`)**, prominent **Large (`42px`)**, or a vertical **Edge Dock**. Upper semicircle = 5h quota, lower semicircle = weekly quota, official brand logo in the center.
+Switch between ultra-flat **Small (`26px`)** that stays clear of browser tabs, balanced **Medium (`34px`)**, prominent **Large (`42px`)**, or a vertical **Edge Dock**. By default each platform is one icon and one number, which turns amber with a countdown when 20% or less is left; click it to open the quota list. The ring style (upper semicircle = 5h, lower = weekly) is still available in settings.
 
 <p align="center">
   <img src="docs/screenshots/top-strip-modes.png" alt="Usage Pet Top Quota Strip Sizes and Edge Dock" width="920"/>
@@ -133,7 +135,7 @@ Yes! Choose <b>Top Bar Only</b> in the Welcome Wizard, or right-click the tray i
 <details>
 <summary><b>How do I change the top bar size or glass transparency?</b></summary>
 <br/>
-Right-click the top quota bar → <b>顶部条尺寸</b> to pick <b>Small (26px)</b>, <b>Medium (34px)</b>, or <b>Large (42px)</b>. Open <code>⚙ Settings → 外观</code> to pick any of the 4 themes and slide <b>Glass Opacity (5%–95%)</b> in real time.
+Right-click the top quota bar → <b>更多</b> → <b>顶部条尺寸</b> to pick <b>Small (26px)</b>, <b>Medium (34px)</b>, or <b>Large (42px)</b>. Open <code>⚙ Settings → 桌宠与皮肤</code> to pick any of the 4 themes and slide <b>Glass Opacity (5%–95%)</b> in real time.
 </details>
 
 <details>

@@ -408,7 +408,7 @@ class WelcomeDialog(QDialog):
         tl.setSpacing(4)
         tl.addWidget(self._make_label("💡 快捷小贴士", "h"))
         for line in (
-            "• 右键桌宠可一键喝水打卡、开始站立倒计时、投喂小点心或切主题",
+            "• 右键桌宠可以换皮肤、开勿扰，或打开面板喝水打卡、开始站立倒计时",
             "• 老板键 Alt+Shift+P 一键隐藏全部窗口，Alt+Shift+X 鼠标穿透防误触",
         ):
             tl.addWidget(self._make_label(line, "tiny", wrap=True))
