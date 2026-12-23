@@ -218,6 +218,29 @@ class SimpleUiTests(unittest.TestCase):
             self.assertEqual((int(pet.settings.value("panel_w")), int(pet.settings.value("panel_h"))), size)
             pet.panel.hide()
 
+    def test_switching_theme_at_the_screen_edge_keeps_the_card_still(self):
+        pet = self._pet()
+        pet.settings.setValue("panel_w", 640)
+        pet.open_panel(force_show=True)
+        panel = pet.panel
+        area = panel._screen_area()
+        for side, x in (("left", area.left()), ("right", area.right() - 40)):
+            panel.show_home()
+            panel.show_beside(QRect(x, area.bottom() - 60, 40, 40), side)
+            panel.show_settings()
+            APP.processEvents()
+
+            def card():
+                return QRect(panel.mapToGlobal(panel.card.pos()), panel.card.size())
+
+            before = card()
+            self.assertTrue(area.contains(before))
+            for theme in ("glass_dark", "light", "glass_light", "dark"):
+                pet.set_theme_mode(theme)
+                APP.processEvents()
+                self.assertEqual(card(), before, (side, theme))
+                self.assertTrue(panel.settings_page._wide, theme)
+
     def test_short_sections_leave_no_blank_space_below(self):
         pet = self._pet()
         pet.open_settings()

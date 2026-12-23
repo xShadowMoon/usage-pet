@@ -7058,8 +7058,9 @@ class UsagePanel(QWidget):
         return min(QGuiApplication.screens(), key=distance).availableGeometry()
 
     def _move_inside(self, pos):
-        """挪到 pos，超出屏幕的部分收回来。"""
-        area = self._area_at(pos)
+        """挪到 pos，卡片超出屏幕的部分收回来。四周的阴影可以出屏，换主题时卡片才不会跳。"""
+        pad = self._outer_lay.contentsMargins().left()
+        area = self._area_at(pos).adjusted(-pad, -pad, pad, pad)
         x = max(area.left(), min(pos.x(), area.right() - self.width()))
         y = max(area.top(), min(pos.y(), area.bottom() - self.height()))
         self.move(int(x), int(y))
@@ -7165,7 +7166,8 @@ class UsagePanel(QWidget):
         self._sync_responsive()
 
     def _sync_responsive(self):
-        wide = self.width() >= 640
+        trim = 0 if self.panel_mode == "wide" else self._shadow_trim()
+        wide = self.width() + trim >= 640       # 按卡片大小判断，换到玻璃主题布局不变
         for page in getattr(self, "pages", ()):
             fn = getattr(page, "set_wide", None)
             if callable(fn):
