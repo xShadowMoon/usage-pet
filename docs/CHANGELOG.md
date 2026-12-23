@@ -2,7 +2,9 @@
 
 All notable changes to **Usage Pet** (formerly Claude Pet) are documented in this file.
 
-## Unreleased
+## v1.1.8 (2026-12-23)
+> Upgrading from v1.1.7 or older still runs the old update script. Close Claude Code before updating, so its hooks cannot start the pet halfway.
+
 - **feat(health)**: Settings has a new "连接健康" page that lists every data source with its last success, the reason when it fails, and a one-click repair.
 - **feat(quota)**: The Claude quota page draws the 5-hour and weekly usage of the last 24 hours and marks each reset.
 - **feat(prices)**: The price table can be updated from Anthropic's official pricing page, by hand or weekly (off by default). Prices edited by hand always win, and a page that cannot be read or looks wrong is ignored.
@@ -20,6 +22,9 @@ All notable changes to **Usage Pet** (formerly Claude Pet) are documented in thi
 - **fix(data)**: A data file that cannot be parsed is kept as `.broken` before it is overwritten.
 - **fix(strip)**: The top bar no longer hides for maximized windows when the taskbar auto-hides, or during Alt+Tab, and picks the right screen when monitors use different scaling.
 - **fix(updater)**: Updates without a SHA256 file are refused, and a failed update also restores `assets`, `tools` and top-level files.
+- **fix(updater)**: Claude Code hooks can no longer start the pet while an update is replacing files, which locked the program files and broke both the update and its rollback. A pet started from the same folder during the update is closed before files are overwritten. The auto-wake setting is left as it was.
+- **fix(updater)**: When GitHub cannot be reached, checking and downloading are retried twice, and the message says to check the network instead of showing the raw error.
+- **fix(panel)**: The accent color label and its custom button are no longer cut off when the window is at its narrowest.
 - **fix(panel)**: Quota cards no longer flash squashed for a moment when the numbers refresh. Toggling AI mode repeatedly no longer sends a quota request each time, and old provider signals are disconnected properly.
 
 ## v1.1.7 (2026-12-22)

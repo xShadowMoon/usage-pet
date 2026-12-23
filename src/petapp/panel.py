@@ -4823,10 +4823,13 @@ class SettingsPage(QWidget):
         tg.addWidget(self.theme_glass_light, 1, 1)
         tb.addLayout(tg)
 
+        # 名字和按钮一行、色块另起一行：挤在一行里，小窗拉到最窄时文字会被裁
+        accent_head = QHBoxLayout()
+        accent_head.setContentsMargins(0, 4, 0, 0)
+        accent_head.addWidget(make_label("主题配色", "sub"), 1)
         accent_row = QHBoxLayout()
-        accent_row.setContentsMargins(0, 4, 0, 2)
+        accent_row.setContentsMargins(0, 0, 0, 2)
         accent_row.setSpacing(6)
-        accent_row.addWidget(make_label("主题配色", "sub"))
         self._accent_swatch_btns = {}
         for hex_col, cname in ACCENT_PRESETS:
             sw = QPushButton("")
@@ -4839,7 +4842,8 @@ class SettingsPage(QWidget):
         accent_row.addStretch(1)
         self.accent_custom_btn = self._btn("🎨 自定义", self._pick_custom_accent)
         self.accent_custom_btn.setToolTip("打开取色器，自由选择任意主题强调色")
-        accent_row.addWidget(self.accent_custom_btn)
+        accent_head.addWidget(self.accent_custom_btn)
+        tb.addLayout(accent_head)
         tb.addLayout(accent_row)
 
         self.glass_opacity_wrap = QWidget()

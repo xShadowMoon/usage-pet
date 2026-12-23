@@ -8,23 +8,87 @@
 - 源码版：执行 `git pull --ff-only` 后自动重启（若有未提交改动则安全中止并提示）。
 """
 
+import errno
 import hashlib
+import http.client
 import json
 import os
 import re
 import shutil
+import socket
+import ssl
 import subprocess
 import sys
 import threading
+import time
+import urllib.error
 import urllib.request
 import zipfile
 
 from PySide6.QtCore import QObject, Signal
 
+from . import winutil
 from .common import APP_DIR, APP_VERSION, DATA_DIR, GITHUB_REPO, make_url_opener
 
 _VER_RE = re.compile(r"(\d+)\.(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:-([0-9A-Za-z._-]+))?")
 _UA = f"usage-pet/{APP_VERSION}"
+RETRY_WAITS = (1.5, 3.0)               # 网络抖动时，第 2、3 次尝试之前各等几秒
+# 更新脚本运行期间存在的标记，内容是脚本自己的进程号；钩子看到它就不拉起桌宠
+UPDATING_FLAG = os.path.join(DATA_DIR, "updating")
+_NET_ERRNOS = {errno.ENETUNREACH, errno.EHOSTUNREACH, errno.ENETDOWN, 10050, 10051, 10065}
+
+
+def is_network_error(err):
+    """连不上、断线、超时这类重试可能有用的错误。服务器明确答复的状态码和证书错误不算。"""
+    if isinstance(err, urllib.error.HTTPError):
+        return False
+    if isinstance(err, urllib.error.URLError):
+        err = err.reason
+    if isinstance(err, ssl.SSLCertVerificationError):
+        return False
+    if isinstance(err, (socket.gaierror, TimeoutError, ConnectionError, ssl.SSLError, http.client.IncompleteRead)):
+        return True
+    return isinstance(err, OSError) and err.errno in _NET_ERRNOS
+
+
+def with_retry(func):
+    """网络错误再试两次，其他错误直接抛出。"""
+    for wait in RETRY_WAITS:
+        try:
+            return func()
+        except Exception as err:
+            if not is_network_error(err):
+                raise
+            print(f"[更新] 网络错误，{wait:g} 秒后重试：{err!r}")
+        time.sleep(wait)
+    return func()
+
+
+def error_text(prefix, err):
+    if is_network_error(err):
+        print(f"[更新] {prefix}：{err!r}")
+        return f"{prefix}：连不上 GitHub，请检查网络后重试"
+    return f"{prefix}：{err}"
+
+
+def update_in_progress(flag=None):
+    """更新脚本是否还在替换文件。脚本中途被关掉留下的旧标记会顺手删掉。"""
+    flag = flag or UPDATING_FLAG
+    try:
+        with open(flag, "r", encoding="utf-8-sig") as fh:
+            pid = int(fh.read().strip() or 0)
+        fresh = time.time() - os.path.getmtime(flag) < 1800      # 进程号可能被别的程序重新用上
+    except FileNotFoundError:
+        return False
+    except (OSError, ValueError):
+        pid, fresh = 0, False
+    if fresh and winutil.pid_alive(pid):
+        return True
+    try:
+        os.remove(flag)
+    except OSError:
+        pass
+    return False
 
 
 def parse_version(text):
@@ -76,9 +140,12 @@ def check_latest_release(repo=GITHUB_REPO, current=APP_VERSION, include_prerelea
             "User-Agent": _UA,
         },
     )
-    open_url = make_url_opener()
-    with open_url(req, timeout=timeout) as resp:
-        releases = json.loads(resp.read().decode("utf-8", "ignore"))
+
+    def fetch():
+        with make_url_opener()(req, timeout=timeout) as resp:
+            return resp.read()
+
+    releases = json.loads(with_retry(fetch).decode("utf-8", "ignore"))
 
     candidates = []
     for rel in releases or []:
@@ -141,9 +208,12 @@ def _is_safe_zip_member(member):
 
 def _download_bytes(url, timeout=15):
     req = urllib.request.Request(url, headers={"User-Agent": _UA})
-    open_url = make_url_opener()
-    with open_url(req, timeout=timeout) as resp:
-        return resp.read()
+
+    def fetch():
+        with make_url_opener()(req, timeout=timeout) as resp:
+            return resp.read()
+
+    return with_retry(fetch)
 
 
 def download_and_stage_zip(zip_url, updates_dir=None, sha256_url="", progress_cb=None, timeout=60):
@@ -159,21 +229,27 @@ def download_and_stage_zip(zip_url, updates_dir=None, sha256_url="", progress_cb
     stage_dir = os.path.join(base, "staging")
 
     req = urllib.request.Request(zip_url, headers={"User-Agent": _UA})
-    h = hashlib.sha256()
-    open_url = make_url_opener()
-    with open_url(req, timeout=timeout) as resp:
-        total = int(resp.headers.get("Content-Length") or 0)
-        done = 0
-        with open(zip_path, "wb") as fh:
-            while True:
-                chunk = resp.read(1 << 16)
-                if not chunk:
-                    break
-                fh.write(chunk)
-                h.update(chunk)
-                done += len(chunk)
-                if progress_cb and total > 0:
-                    progress_cb(min(99, int(done * 100 / total)))
+
+    def fetch():
+        h = hashlib.sha256()
+        with make_url_opener()(req, timeout=timeout) as resp:
+            total = int(resp.headers.get("Content-Length") or 0)
+            done = 0
+            with open(zip_path, "wb") as fh:
+                while True:
+                    chunk = resp.read(1 << 16)
+                    if not chunk:
+                        break
+                    fh.write(chunk)
+                    h.update(chunk)
+                    done += len(chunk)
+                    if progress_cb and total > 0:
+                        progress_cb(min(99, int(done * 100 / total)))
+        if done < total:               # 中途断线时 read() 只会返回空，不报错
+            raise http.client.IncompleteRead(b"", total - done)
+        return h
+
+    h = with_retry(fetch)
 
     if sha256_url:
         raw_sha = _download_bytes(sha256_url, timeout=15).decode("utf-8-sig", "ignore").strip()
@@ -239,7 +315,9 @@ def write_windows_update_script(stage_root, app_dir=APP_DIR, pid=None, updates_d
     2. 校验主程序、CLI 可执行文件与 python312.dll 已完全解锁后才开始覆盖，绝不半途写坏 _internal；
     3. 覆盖前先备份旧版可执行文件与 _internal 到 rollback 目录，更新中途失败自动回滚并清理残余新 exe；
     4. 严格保留 data\\、assets\\skins\\ 与用户顶层 assets\\*.gif；
-    5. 更新完成后稳妥重启新版程序、清理 staging/release.zip 并记录完整 update.log。
+    5. 更新完成后稳妥重启新版程序、清理 staging/release.zip 并记录完整 update.log；
+    6. 运行期间放一个 data\\updating 标记挡住钩子自动拉起，覆盖和回滚前再关掉从本目录启动的桌宠。
+       不借用 no-autowake：那是用户自己的开关，脚本中途被关掉时会把它留在关闭状态。
     """
     base = updates_dir or os.path.join(DATA_DIR, "updates")
     os.makedirs(base, exist_ok=True)
@@ -255,10 +333,12 @@ $Src = {_ps_quote(stage_root)}
 $StageRoot = {_ps_quote(stage_parent)}
 $ReleaseZip = {_ps_quote(release_zip)}
 $Dst = {_ps_quote(app_dir)}
+$DstNames = @({_ps_quote(os.path.abspath(app_dir))}, {_ps_quote(os.path.realpath(app_dir))})
 $Rollback = {_ps_quote(rollback_dir)}
 $TargetPid = {pid_val}
 $Log = {_ps_quote(log_path)}
 $Modified = $false
+$Flag = Join-Path (Join-Path $Dst 'data') 'updating'
 $ProgramDirs = @('assets\\default', 'assets\\presets', 'assets\\brands', 'tools')
 
 function Write-Log([string]$Msg) {{
@@ -301,7 +381,28 @@ function Copy-FileRetry([string]$From, [string]$To) {{
     }}
 }}
 
+# 更新期间又被拉起来的桌宠会占住程序文件，只关从本目录启动的
+function Stop-Strays {{
+    foreach ($p in @(Get-Process -Name 'usage-pet', 'usage-pet-cli', 'claude-pet', 'claude-pet-cli' -ErrorAction SilentlyContinue)) {{
+        if ($p.Path -and ($DstNames -contains (Split-Path -Parent $p.Path))) {{
+            Write-Log "Stopping $($p.ProcessName) (PID=$($p.Id)) started during update..."
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+            Wait-Process -Id $p.Id -Timeout 10 -ErrorAction SilentlyContinue
+        }}
+    }}
+}}
+
+function Clear-Flag {{
+    Remove-Item -LiteralPath $Flag -Force -ErrorAction SilentlyContinue
+}}
+
 Write-Log "=== Start update (PID=$TargetPid) ==="
+try {{
+    [System.IO.Directory]::CreateDirectory((Split-Path -Parent $Flag)) | Out-Null
+    [System.IO.File]::WriteAllText($Flag, "$PID")
+}} catch {{
+    Write-Log "Cannot write update flag: $($_.Exception.Message)"
+}}
 Write-Log "SRC=$Src"
 Write-Log "DST=$Dst"
 
@@ -318,6 +419,7 @@ try {{
         Stop-Process -Id $TargetPid -Force -ErrorAction SilentlyContinue
         Start-Sleep -Milliseconds 1500
     }}
+    Stop-Strays
 
     # 2. 确认可执行文件与 Python 运行库已彻底释放锁，否则绝不破坏旧目录
     $pyDll = Join-Path (Join-Path $Dst '_internal') 'python312.dll'
@@ -357,6 +459,7 @@ try {{
     }}
 
     # 3. 覆盖程序文件（严格保留 data\\、assets\\skins\\ 与用户自定义顶层 assets\\*.gif）
+    Stop-Strays
     $Modified = $true
     Write-Log "Updating _internal..."
     Invoke-Robocopy (Join-Path $Src '_internal') (Join-Path $Dst '_internal') '/MIR'
@@ -384,6 +487,7 @@ try {{
     }}
 
     Write-Log "Updating top-level executables & scripts..."
+    Stop-Strays
     Get-ChildItem -LiteralPath $Src -File | ForEach-Object {{
         Copy-FileRetry $_.FullName (Join-Path $Dst $_.Name)
     }}
@@ -406,6 +510,7 @@ try {{
         $launchExe = Join-Path $Dst 'claude-pet.exe'
     }}
     Write-Log "Launching updated $launchExe..."
+    Clear-Flag
     Start-Process -FilePath $launchExe -WorkingDirectory $Dst
 
     # 5. 清理临时解压、安装包与回滚目录
@@ -423,6 +528,7 @@ try {{
     if ($Modified -and (Test-Path -LiteralPath $Rollback)) {{
         Write-Log "Attempting automatic rollback to previous version..."
         try {{
+            Stop-Strays
             if (Test-Path -LiteralPath (Join-Path $Rollback '_internal')) {{
                 Invoke-Robocopy (Join-Path $Rollback '_internal') (Join-Path $Dst '_internal') '/MIR'
             }}
@@ -445,6 +551,7 @@ try {{
             Write-Log "Rollback failed: $($_.Exception.Message)"
         }}
     }}
+    Clear-Flag
     foreach ($fbName in @('usage-pet.exe', 'claude-pet.exe')) {{
         $exeFallback = Join-Path $Dst $fbName
         if (Test-Path -LiteralPath $exeFallback) {{
@@ -533,7 +640,7 @@ class UpdateWorker(QObject):
                 self.checked.emit(info)
             except Exception as err:
                 if not silent:
-                    self.failed.emit(f"检查更新失败：{err}")
+                    self.failed.emit(error_text("检查更新失败", err))
             finally:
                 self._busy = False
 
@@ -567,7 +674,7 @@ class UpdateWorker(QObject):
                     else:
                         self.failed.emit(msg)
             except Exception as err:
-                self.failed.emit(f"更新失败：{err}")
+                self.failed.emit(error_text("更新失败", err))
             finally:
                 self._busy = False
 

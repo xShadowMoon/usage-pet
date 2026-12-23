@@ -325,6 +325,133 @@ class UpdaterTests(TempCase):
             with self.assertRaisesRegex(ValueError, "SHA256"):
                 updater.download_and_stage_zip("https://example.test/a.zip", updates_dir=self.dir)
 
+    def test_network_errors_are_retried_and_explained(self):
+        import socket
+        import urllib.error
+        calls = []
+
+        def flaky(*_a, **_k):
+            calls.append(1)
+            if len(calls) < 3:
+                raise urllib.error.URLError(socket.gaierror(11001, "getaddrinfo failed"))
+            resp = mock.MagicMock()
+            resp.__enter__.return_value.read.return_value = b"[]"
+            return resp
+
+        with mock.patch.object(updater, "RETRY_WAITS", (0, 0)):
+            with mock.patch.object(updater, "make_url_opener", return_value=flaky):
+                self.assertFalse(updater.check_latest_release()["has_update"])
+            self.assertEqual(len(calls), 3)
+            refused = mock.Mock(side_effect=urllib.error.HTTPError("u", 403, "rate limit", {}, None))
+            with self.assertRaises(urllib.error.HTTPError):
+                updater.with_retry(refused)
+            self.assertEqual(refused.call_count, 1)
+        text = updater.error_text("检查更新失败", urllib.error.URLError(socket.gaierror(11001, "getaddrinfo failed")))
+        self.assertEqual(text, "检查更新失败：连不上 GitHub，请检查网络后重试")
+        self.assertIn("SHA256", updater.error_text("更新失败", ValueError("SHA256 不对")))
+
+    def test_truncated_download_is_retried(self):
+        import hashlib
+        import io
+        import zipfile
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr("usage-pet/usage-pet.exe", b"MZ")
+        data, sizes = buf.getvalue(), [10, None]
+
+        def fake_open(*_a, **_k):
+            resp = mock.MagicMock()
+            resp.__enter__.return_value.headers = {"Content-Length": str(len(data))}
+            resp.__enter__.return_value.read = io.BytesIO(data[:sizes.pop(0)]).read
+            return resp
+
+        with mock.patch.object(updater, "RETRY_WAITS", (0, 0)), \
+                mock.patch.object(updater, "make_url_opener", return_value=fake_open), \
+                mock.patch.object(updater, "_download_bytes", return_value=hashlib.sha256(data).hexdigest().encode()):
+            stage, _ = updater.download_and_stage_zip("https://example.test/a.zip", updates_dir=self.dir,
+                                                      sha256_url="https://example.test/a.sha256")
+        self.assertTrue(os.path.isfile(os.path.join(stage, "usage-pet.exe")))
+
+    def test_updating_flag_only_counts_while_its_script_runs(self):
+        flag = self.path("updating")
+        self.assertFalse(updater.update_in_progress(flag))
+        self.write("updating", "4321")
+        with mock.patch.object(updater.winutil, "pid_alive", return_value=True):
+            self.assertTrue(updater.update_in_progress(flag))
+        with mock.patch.object(updater.winutil, "pid_alive", return_value=False):
+            self.assertFalse(updater.update_in_progress(flag))
+        self.assertFalse(os.path.exists(flag), "脚本已经不在了，旧标记要删掉")
+
+    @unittest.skipUnless(IS_WIN, "更新脚本只在 Windows 上跑")
+    def test_pet_started_during_update_is_closed_and_flag_removed(self):
+        import shutil
+        # 拿系统自带的 ping 冒充桌宠：能一直占着文件，新版启动时没有参数会马上退出
+        ping = os.path.join(os.environ["SystemRoot"], "System32", "PING.EXE")
+        for name in ("app/usage-pet.exe", "stage/usage-pet.exe"):
+            self.write(name, "")
+            shutil.copyfile(ping, self.path(*name.split("/")))
+        self.write("app/_internal/lib.txt", "old")
+        self.write("stage/_internal/lib.txt", "new")
+        self.write("app/data/no-autowake", "user")
+        ps1 = updater.write_windows_update_script(self.path("stage"), self.path("app"), pid=999999,
+                                                  updates_dir=self.path("updates"))
+        flag = self.path("app", "data", "updating")
+        stray = subprocess.Popen([self.path("app", "usage-pet.exe"), "-n", "120", "127.0.0.1"],
+                                 stdout=subprocess.DEVNULL)
+        self.addCleanup(lambda: stray.poll() is None and stray.kill())
+        run = subprocess.Popen(["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                                "-File", ps1], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(lambda: run.poll() is None and run.kill())
+        seen, deadline = False, time.time() + 90
+        while run.poll() is None and time.time() < deadline:
+            seen = seen or updater.update_in_progress(flag)
+            time.sleep(0.05)
+        log = self.read(self.path("updates", "update.log"))
+        self.assertEqual(run.poll(), 0, log)
+        self.assertTrue(seen, "更新期间没有看到标记")
+        self.assertIsNotNone(stray.poll(), log)
+        self.assertIn("Stopping usage-pet", log)
+        self.assertEqual(self.read(self.path("app", "_internal", "lib.txt")).lstrip("\ufeff"), "new")
+        self.assertFalse(os.path.exists(flag))
+        self.assertTrue(os.path.exists(self.path("app", "data", "no-autowake")), "用户自己关的自动叫醒不能动")
+        # 脚本最后拉起的假桌宠可能还没退完，等它放开文件，不然临时目录删不掉
+        deadline = time.time() + 15
+        while True:
+            try:
+                os.remove(self.path("app", "usage-pet.exe"))
+                break
+            except PermissionError:
+                if time.time() > deadline:
+                    raise
+                time.sleep(0.1)
+
+    @unittest.skipUnless(IS_WIN, "钩子脚本只在 Windows 上跑")
+    def test_hook_does_not_wake_the_pet_during_update(self):
+        import shutil
+        import socket
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        os.makedirs(self.path("app", "tools"))
+        shutil.copy(os.path.join(root, "scripts", "claude-pet-notify.cmd"), self.path("app", "tools"))
+        woke = self.path("woke.txt")
+        with open(self.path("app", "wake.vbs"), "w", encoding="utf-16") as fh:
+            fh.write(f'CreateObject("Scripting.FileSystemObject").CreateTextFile("{woke}").Close\r\n')
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = str(sock.getsockname()[1])
+
+        def fire(wait):
+            subprocess.run(["cmd", "/c", "call", self.path("app", "tools", "claude-pet-notify.cmd"), "hook", port, "wake"],
+                           input=b"{}", timeout=30)
+            deadline = time.time() + wait
+            while time.time() < deadline and not os.path.exists(woke):
+                time.sleep(0.1)
+            return os.path.exists(woke)
+
+        self.write("app/data/updating", "1")
+        self.assertFalse(fire(4))
+        os.remove(self.path("app", "data", "updating"))
+        self.assertTrue(fire(20))
+
     @unittest.skipUnless(IS_WIN, "更新脚本只在 Windows 上跑")
     def test_failed_update_restores_assets_and_tools(self):
         files = ("run.bat", "_internal/lib.txt", "tools/notify.cmd", "assets/default/a.txt")
@@ -341,6 +468,7 @@ class UpdaterTests(TempCase):
         log = self.read(self.path("updates", "update.log"))
         self.assertEqual(res.returncode, 1, log)
         self.assertIn("Rollback completed", log)
+        self.assertFalse(os.path.exists(self.path("app", "data", "updating")), log)
         self.assertEqual([self.read(self.path("app", n)).lstrip("\ufeff") for n in files], ["old"] * len(files), log)
         self.assertFalse(os.path.exists(self.path("app", "tools", "extra.cmd")))
         self.assertEqual(self.read(self.path("app", "assets", "mine.gif")), "user")

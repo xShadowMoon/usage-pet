@@ -385,6 +385,25 @@ def wait_for_exit(pid, timeout_s=15.0):
         pass
 
 
+def pid_alive(pid):
+    """这个进程号现在有没有进程在用。非 Windows 不做判断，返回 False。"""
+    if not IS_WIN or not pid:
+        return False
+    try:
+        kernel32.OpenProcess.restype = ctypes.c_void_p
+        kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        kernel32.WaitForSingleObject.argtypes = [ctypes.c_void_p, wintypes.DWORD]
+        kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+        handle = kernel32.OpenProcess(0x00100000, False, int(pid))      # SYNCHRONIZE
+        if not handle:
+            return False
+        alive = kernel32.WaitForSingleObject(handle, 0) == 0x102        # WAIT_TIMEOUT
+        kernel32.CloseHandle(handle)
+        return alive
+    except Exception:
+        return False
+
+
 def single_instance(name="Local\\ClaudePet.SingleInstance"):
     """拿到锁返回 True；已经有一只在跑就返回 False。锁跟着进程走，退出自动释放。"""
     if not IS_WIN:
