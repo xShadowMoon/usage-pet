@@ -4,6 +4,7 @@
 import http.client
 import json
 import os
+import socket
 import sys
 import tempfile
 import threading
@@ -294,6 +295,17 @@ class LocalServerTests(unittest.TestCase):
                 with self.subTest(headers=headers, path=path):
                     self.assertEqual(self.send(path, method, **headers), 403)
         self.assertEqual(self.got, [])
+
+    def test_rejecting_reads_the_whole_request_first(self):
+        """正文没读完就关连接，系统会直接掐断，对方可能连 403 都收不到。"""
+        head = b"POST /statusline HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: null\r\nContent-Length: 10\r\n\r\n"
+        with socket.create_connection(("127.0.0.1", self.port), timeout=0.5) as c:
+            c.sendall(head + b"x" * 5)
+            with self.assertRaises(socket.timeout, msg="正文还没发完就回复了"):
+                c.recv(4096)
+            c.settimeout(5)
+            c.sendall(b"x" * 5)
+            self.assertIn(b" 403 ", c.recv(4096).split(b"\r\n")[0])
 
     def test_hooks_and_local_tools_still_work(self):
         for headers in ({}, {"Host": f"localhost:{self.port}"}, {"Host": f"[::1]:{self.port}"},

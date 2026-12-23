@@ -168,6 +168,7 @@ class _Handler(BaseHTTPRequestHandler):
 
         if self._from_web_page():
             ledger.record("hook", src="server", ev="blocked", result="dropped", detail="web_origin")
+            self._read_body()       # 正文没读完就断开，Windows 上对方收到的会是连接中断，不是 403
             self._reply({"ok": False, "error": "forbidden"}, 403)
             return
 
