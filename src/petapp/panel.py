@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QAbstractSpinBox, QButtonGroup
                                QPlainTextEdit, QPushButton, QScrollArea, QSizeGrip, QSizePolicy, QSlider, QSpinBox,
                                QStackedWidget, QToolButton, QToolTip, QVBoxLayout, QWidget)
 
-from . import winutil
+from . import pace, winutil
 from .common import (ACCENT_DEFAULT, ACCENT_PRESETS, APP_VERSION, BAD, GITHUB_REPO, GLASS_OPACITY_MAX,
                      GLASS_OPACITY_MIN, GOOD, MUTED, ROSE, WARN, WEEK, accent_palette, fmt_ago,
                      fmt_clock, fmt_money, fmt_span, fmt_tokens, get_accent_color, get_glass_opacity,
@@ -675,9 +675,15 @@ def load_rgb(pct):
 
 
 class Bar(QWidget):
-    def __init__(self, height=8):
+    """横条。pad 是上下留给时间刻度的空，细条上刻度才看得见。"""
+
+    MARK_TIP = "竖线是按时间该剩多少：条比竖线短，就是用得偏快"
+
+    def __init__(self, height=8, pad=0):
         super().__init__()
-        self.setFixedHeight(height)
+        self.setFixedHeight(height + 2 * pad)
+        self.pad = pad
+        self.mark = None
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.frac = 0.0
         self.color = QColor(*GOOD)
@@ -695,10 +701,17 @@ class Bar(QWidget):
         self.segments = [(max(0.0, float(f)), QColor(*c)) for f, c in parts]
         self.update()
 
+    def set_mark(self, frac):
+        """时间刻度画在哪（0~1），None 不画。"""
+        if frac != self.mark:
+            self.mark = frac
+            self.setToolTip(self.MARK_TIP if frac is not None else "")
+            self.update()
+
     def paintEvent(self, _e):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing, True)
-        r = QRectF(0, 0, self.width(), self.height())
+        r = QRectF(0, self.pad, self.width(), self.height() - 2 * self.pad)
         rad = r.height() / 2
         p.setPen(Qt.NoPen)
         p.setBrush(QColor(*palette()["bar_bg"]))
@@ -718,7 +731,10 @@ class Bar(QWidget):
             return
         if self.frac > 0:
             p.setBrush(self.color)
-            p.drawRoundedRect(QRectF(0, 0, max(r.height(), r.width() * self.frac), r.height()), rad, rad)
+            p.drawRoundedRect(QRectF(0, r.top(), max(r.height(), r.width() * self.frac), r.height()), rad, rad)
+        if self.mark is not None:
+            p.setBrush(QColor(*palette()["ink"]))
+            p.drawRect(QRectF(min(r.width() - 2, r.width() * self.mark), 0, 2, self.height()))
 
 
 class PeakHoursBar(QWidget):
@@ -1182,7 +1198,7 @@ class QuotaPage(QWidget):
         col.addWidget(self.five_left)
         row.addLayout(col)
         b.addLayout(row)
-        self.five_bar = Bar(9)
+        self.five_bar = Bar(9, pad=2)
         b.addWidget(self.five_bar)
         self.five_pred = make_label("", "sub", wrap=True)
         b.addWidget(self.five_pred)
@@ -1201,7 +1217,7 @@ class QuotaPage(QWidget):
         b.addLayout(head)
         self.week_big = RollLabel(lambda v: f"剩 {v:.0f}%", "big")
         b.addWidget(self.week_big)
-        self.week_bar = Bar(9)
+        self.week_bar = Bar(9, pad=2)
         b.addWidget(self.week_bar)
         self.week_reset = make_label("", "sub", wrap=True)
         b.addWidget(self.week_reset)
@@ -1363,6 +1379,7 @@ class QuotaPage(QWidget):
             used_text = f"已用 {used:.0f}%"
             self.five_used.setText(used_text)
             self.five_bar.set(remain / 100.0, rgb)
+            self.five_bar.set_mark(pace.mark(five, now))
             reset = five.get("resets_at")
             if five.get("after_reset"):
                 self.five_reset.setText("已重置")
@@ -1411,6 +1428,7 @@ class QuotaPage(QWidget):
             self._tint("week", self.week_big, rgb)
             self.week_used.setText(f"已用 {used:.0f}%")
             self.week_bar.set(remain / 100.0, rgb)
+            self.week_bar.set_mark(pace.mark(week, now))
             reset = week.get("resets_at")
             if reset:
                 self.week_reset.setText(f"⏱ {fmt_clock(reset)} · {fmt_span(reset - now)}")
@@ -1516,7 +1534,7 @@ class QuotaPage(QWidget):
                 val = make_label("", "sub")
                 top.addWidget(val)
                 self.other_lay.addLayout(top)
-                bar = Bar(6)
+                bar = Bar(6, pad=2)
                 self.other_lay.addWidget(bar)
                 self._other_rows[w["key"]] = (val, bar)
         self.other_box.setVisible(bool(wins))
@@ -1531,6 +1549,7 @@ class QuotaPage(QWidget):
             val.setText(text)
             old = (w.get("age") or 0) >= DETAIL_AGE_NOTE_S
             bar.set(remain / 100.0, MUTED if old else remain_rgb(remain))
+            bar.set_mark(pace.mark(w, time.time()))
 
 
 # ---------------------------------------------------------------------------
@@ -2005,7 +2024,7 @@ class CodexPage(QWidget):
             col.addWidget(title)
             value = make_label("等待 Codex 用量记录", "mid")
             col.addWidget(value)
-            bar = Bar(9)
+            bar = Bar(9, pad=2)
             col.addWidget(bar)
             note = make_label("", "tiny", wrap=True)
             col.addWidget(note)
@@ -2062,6 +2081,7 @@ class CodexPage(QWidget):
             if not w:
                 value.setText('等待数据')
                 bar.set(0, MUTED)
+                bar.set_mark(None)
                 note.setText(hub.quota_error or '查询中，可点 ↻ 刷新')
                 continue
             remain = max(0., 100. - w['used'])
@@ -2069,6 +2089,7 @@ class CodexPage(QWidget):
             cached = '（缓存）' if w.get('expired') or w.get('stale') else ''
             value.setText(f"剩 {remain:.0f}% · 已用 {w['used']:.0f}%{cached}")
             bar.set(remain / 100., remain_rgb(remain))
+            bar.set_mark(pace.mark(w, time.time()))
             reset = w.get('resets_at')
             text = f'⏱ {fmt_clock(reset)}' if reset else '无重置时间'
             if w.get('expired'):
@@ -3869,9 +3890,10 @@ class ProvidersPage(QWidget):
                 val_lab.setStyleSheet("color: rgb(%d, %d, %d); font-weight: 700;" % rgb_txt)
             row.addWidget(val_lab)
             cl.addLayout(row)
-            bar = Bar(7)
+            bar = Bar(7, pad=2)
             rgb = {"good": GOOD, "warn": WARN, "bad": BAD}.get(w.get("level"), (220, 205, 212))
             bar.set(w.get("frac") or 0.0, rgb)
+            bar.set_mark(pace.mark(w, now))
             cl.addWidget(bar)
             extra = []
             if w.get("resets_at") and w["resets_at"] > now:
@@ -3913,10 +3935,11 @@ class ProvidersPage(QWidget):
             right_col.setSpacing(4)
             right_col.addStretch(1)
             if w.get("frac") is not None:
-                bar = Bar(8)
+                bar = Bar(8, pad=2)
                 bar.setMaximumWidth(360)
                 rgb = {"good": GOOD, "warn": WARN, "bad": BAD}.get(w.get("level"), (220, 205, 212))
                 bar.set(w.get("frac") or 0.0, rgb)
+                bar.set_mark(pace.mark(w, now))
                 right_col.addWidget(bar)
             extra = []
             if w.get("resets_at") and w["resets_at"] > now:
@@ -3935,9 +3958,10 @@ class ProvidersPage(QWidget):
                 row.addStretch(1)
                 row.addWidget(make_label(win_value_text(w), "h"))
                 b.addLayout(row)
-                bar = Bar(6)
+                bar = Bar(6, pad=2)
                 rgb = {"good": GOOD, "warn": WARN, "bad": BAD}.get(w.get("level"), (220, 205, 212))
                 bar.set(w.get("frac") or 0.0, rgb)
+                bar.set_mark(pace.mark(w, now))
                 b.addWidget(bar)
                 extra = []
                 if w.get("resets_at") and w["resets_at"] > now:
@@ -4297,7 +4321,7 @@ def _clean_window_label(win):
 class _QuotaRow(QFrame):
     """清单里的一家：图标、名字、一个大数字；点一下在原地展开明细。拖动它可以挪整个面板。"""
 
-    def __init__(self, pid, st, expanded, on_toggle, forecast="", action=None, links=()):
+    def __init__(self, pid, st, expanded, on_toggle, forecast="", action=None, links=(), notice=""):
         super().__init__()
         self.pid = pid
         self._on_toggle = on_toggle
@@ -4350,9 +4374,15 @@ class _QuotaRow(QFrame):
 
         if main is not None and main.get("frac") is not None:
             from .strip import low_rgb
-            bar = Bar(4)
+            bar = Bar(4, pad=3)
             bar.set(main["frac"], low_rgb(low) if low else palette()["muted"])
+            bar.set_mark(pace.mark(main, time.time()))
             lay.addWidget(bar)
+        if notice:
+            row = QHBoxLayout()
+            row.setContentsMargins(34, 0, 0, 0)
+            row.addWidget(make_label(notice, "warn" if notice.startswith("官方状态页：") else "sub", wrap=True))
+            lay.addLayout(row)
         if action is not None:
             row = QHBoxLayout()
             row.setContentsMargins(34, 0, 0, 0)
@@ -4413,6 +4443,9 @@ class _QuotaRow(QFrame):
                 note = f"{fmt_clock(w['resets_at'])} 重置"
             grid.addWidget(make_label(note, "sub"), i, 2, Qt.AlignRight)
         box.addLayout(grid)
+        rhythm = pace.note(wins[0], now) if wins else ""
+        if rhythm:
+            box.addWidget(make_label(f"{_clean_window_label(wins[0])}：{rhythm}", "sub", wrap=True))
         if forecast:
             box.addWidget(make_label(forecast, "sub", wrap=True))
         if wins and st.get("error"):
@@ -4573,10 +4606,12 @@ class OverviewPage(QWidget):
     def refresh(self):
         items = self._ordered_states()
         forecasts = self.meta().get("forecasts") or {}
+        status = getattr(self.pet, "service_status", None)
+        notices = {pid: status.explain(p.kind, st.get("error_kind")) for pid, p, st in items} if status is not None else {}
         sig = (
             int(time.time() // 60),       # 倒计时和"几分钟前"要跟着走，额度没变也得一分钟重画一次
             self.expanded_pid,
-            tuple((pid, self._state_sig(st), forecasts.get(pid)) for pid, _p, st in items),
+            tuple((pid, self._state_sig(st), forecasts.get(pid), notices.get(pid)) for pid, _p, st in items),
         )
         if sig == self._sig:
             return
@@ -4590,7 +4625,7 @@ class OverviewPage(QWidget):
         for pid, p, st in items:
             act = self._action_for(pid, p, st) if not (st.get("windows") or []) else None
             row = _QuotaRow(pid, st, pid == self.expanded_pid, self.toggle, forecast=forecasts.get(pid) or "",
-                            action=act, links=self._links_for(pid, p, st))
+                            action=act, links=self._links_for(pid, p, st), notice=notices.get(pid) or "")
             self.list_lay.addWidget(row)
             row.show()              # 还没显示的控件不算进排版高度，窗口会算矮
             if pid == focused:
@@ -4934,8 +4969,11 @@ class SettingsPage(QWidget):
 
         alerts = group("提醒")
         self.chk_home_quota = self._toggle_chk("额度快用完时提醒我", "quota_alerts_on", "quota_alerts")
+        self.chk_home_pace = self._toggle_chk("额度用得比时间快时提醒我", "pace_alerts_on", "pace_alerts")
+        self.chk_home_pace.setToolTip("比如 5 小时过了 40%，已经用了 70%。同一个窗口只提醒一次")
         self.chk_home_task = self._toggle_chk("任务做完或等我确认时提醒我", "task_alerts_on", "task_alerts")
         alerts.addWidget(self.chk_home_quota)
+        alerts.addWidget(self.chk_home_pace)
         alerts.addWidget(self.chk_home_task)
 
         more = group("更多")
@@ -4998,6 +5036,8 @@ class SettingsPage(QWidget):
         low = float(low_fn("claude")) if callable(low_fn) else 20.0
         self._set_text(self.chk_home_quota, f"额度低于 {low:.0f}% 时提醒我" if low > 0 else "额度快用完时提醒我")
         self.chk_home_quota.setVisible(ai_on)
+        self.chk_home_pace.setVisible(ai_on)
+        self._sync_chk(self.chk_home_pace, getattr(pet, "pace_alerts_on", True))
         self.chk_home_task.setVisible(ai_on)
         self._sync_chk(self.chk_home_quota, getattr(pet, "quota_alerts_on", True))
         self._sync_chk(self.chk_home_task, getattr(pet, "task_alerts_on", True))
@@ -5574,6 +5614,9 @@ class SettingsPage(QWidget):
         self.health_rows_lay = QVBoxLayout()
         self.health_rows_lay.setSpacing(8)
         b.addLayout(self.health_rows_lay)
+        self.chk_service_status = self._chk("查看各平台官方状态页", lambda on: self._call("set_service_status", on))
+        self.chk_service_status.setToolTip("每 10 分钟读一次 Claude、OpenAI、GitHub 的公开状态页，不带任何个人信息")
+        b.addWidget(self.chk_service_status)
         lay.addWidget(box)
         lay.addStretch(1)
         self._health_rows = []
@@ -5587,6 +5630,7 @@ class SettingsPage(QWidget):
         except AttributeError:          # 界面单独打开、没有完整桌宠时
             rows = []
         self._health_rows = rows
+        self._sync_chk(self.chk_service_status, bool(getattr(self.pet, "service_status_on", True)))
         sig = [(r["id"], r["level"], r["text"], r["fix"], fmt_ago(r["at"]) if r["at"] else "") for r in rows]
         if sig == self._health_sig:
             return
@@ -5621,6 +5665,9 @@ class SettingsPage(QWidget):
             self._call("restart_app")
         elif label == "去配置":
             self._call("open_provider_page", "providers", rid[len("provider:"):])
+        elif label == "看状态页":
+            from .service_status import SERVICES
+            QDesktopServices.openUrl(QUrl(SERVICES[rid[len("status:"):]][1]))
         else:
             self._show_health_msg(health.fix(self.pet, rid)[1])
 
@@ -5836,6 +5883,13 @@ class SettingsPage(QWidget):
         bk_row.addWidget(self._btn("📥 导入恢复", lambda: self._call("import_backup_interactive")))
         bk_row.addStretch(1)
         bb.addLayout(bk_row)
+        bb.addWidget(make_label("只想让两台电脑设置一样：搬外观、提醒、平台这些选项，不带统计、皮肤和密钥。", "tiny", wrap=True))
+        st_row = QHBoxLayout()
+        st_row.setSpacing(6)
+        st_row.addWidget(self._btn("只导出设置", lambda: self._call("export_settings_interactive")))
+        st_row.addWidget(self._btn("导入设置", lambda: self._call("import_settings_interactive")))
+        st_row.addStretch(1)
+        bb.addLayout(st_row)
         lay.addWidget(bk_box)
 
         sys_box, sb = make_box()
@@ -6477,6 +6531,7 @@ class SettingsPage(QWidget):
             bool(getattr(pet, "yield_ctrl_on", True)), bool(getattr(pet, "peak_hours_bar_on", True)),
             news_unseen,
             bool(getattr(pet, "quota_alerts_on", True)), bool(getattr(pet, "ambient_on", True)),
+            bool(getattr(pet, "pace_alerts_on", True)),
             bool(getattr(pet, "sit_reminder_on", True)), bool(getattr(pet, "sound_on", False)),
             bool(getattr(pet, "toast_on", False)), bool(getattr(pet, "webhook_on", False)),
             getattr(pet, "webhook_url", ""), bool(getattr(pet, "dnd", False)),

@@ -19,6 +19,7 @@ import time
 
 from PySide6.QtCore import QObject, Signal
 
+from . import presence
 from .common import fmt_ago, fmt_clock, fmt_tokens, load_json, parse_iso, save_json, data_path
 from .sessions import clip, describe_tool
 from .codex_stats import CodexStats
@@ -32,7 +33,13 @@ QUOTA_REFRESH_SECONDS = 120
 QUOTA_RETRY_SECONDS = 60
 QUOTA_RESTART_GAP = 45     # 来回切开关时，离上次查询至少隔这么久才自动再查
 QUOTA_STALE_SECONDS = 360
+QUOTA_AWAY_STALE_SECONDS = 1800
 ACCOUNT_SOURCES = ('codex_account', 'codex_wsl')
+
+
+def stale_after():
+    """多久没更新算旧。人不在时本来就问得少，放宽一些。"""
+    return QUOTA_AWAY_STALE_SECONDS if presence.settling() else QUOTA_STALE_SECONDS
 
 
 def codex_home():
@@ -438,6 +445,7 @@ class CodexMonitor(QObject):
             self.quota['windows'] = list(_known_windows(self.quota).values())
         self.reader.quota = self.quota
         self._last_attempt = 0.         # 上次查询的时刻（monotonic），停了再开也记得
+        self._quota_force = False       # 用户点了刷新：人不在时的少查规则不管用
         self.quota_error = ''
         self.local = {}
         self.stats = CodexStats(self.reader.root, data_path('codex_stats.json'))
@@ -481,6 +489,8 @@ class CodexMonitor(QObject):
         self._quota_thread = None
 
     def refresh_quota(self, force=False):
+        if force:
+            self._quota_force = True
         self._wake.set()
         self._quota_wake.set()
 
@@ -585,6 +595,11 @@ class CodexMonitor(QObject):
             if self._last_attempt and gap < 5:
                 delay = 5 - gap
                 continue
+            resets = [w.get('resets_at') for w in (self.quota or {}).get('windows', [])]
+            if self._last_attempt and not self._quota_force and presence.hold(time.time() - gap, resets):
+                delay = 60.
+                continue
+            self._quota_force = False
             self._last_attempt = time.monotonic()
             ok = self._fetch_quota(stop)
             delay = self._next_delay() if ok else QUOTA_RETRY_SECONDS
@@ -642,7 +657,7 @@ class CodexMonitor(QObject):
             if raw.get('key') == key:
                 w = dict(raw)
                 observed_at = w.get('fetched_at', (self.quota or {}).get('fetched_at', 0))
-                w['stale'] = time.time() - observed_at > QUOTA_STALE_SECONDS
+                w['stale'] = time.time() - observed_at > stale_after()
                 if w.get('resets_at') and w['resets_at'] <= time.time():
                     # A reset date passing doesn't prove a fresh full allowance.
                     # Keep the observed value, mark it stale, wait for Codex data.
@@ -675,4 +690,4 @@ class CodexMonitor(QObject):
             return '正在查询额度… · ' + observed
         if self.quota_error:
             return self.quota_error + (' · 保留上次数据' if q else '')
-        return observed + (' · 等待新数据' if q and self.quota_age() > QUOTA_STALE_SECONDS else '')
+        return observed + (' · 等待新数据' if q and self.quota_age() > stale_after() else '')

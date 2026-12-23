@@ -151,6 +151,8 @@ class WakeRefreshAndRecoveryTests(unittest.TestCase):
                 pass
             def notify_external(self, title, body, event="info"):
                 notifies.append((title, body, event))
+            def _check_pace(self, *a):
+                pass
             def _update_tray(self, force_tip=False):
                 pass
 

@@ -34,7 +34,8 @@ class CodexProvider(Provider):
                                     "unit": "%", "detail": "已重置，等刷新" if w.get("expired") else "等刷新"})
                 continue
             wins.append({"key": key, "label": w.get("label") or key, "used": float(w["used"]),
-                         "resets_at": w.get("resets_at"), "unit": "%"})
+                         "resets_at": w.get("resets_at"), "unit": "%",
+                         "length_s": (w.get("window_minutes") or 0) * 60})
         if wins:
             return waiting + wins, q.get("fetched_at"), "", ""
         err = mon.quota_error or ""

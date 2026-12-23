@@ -26,6 +26,7 @@ import webbrowser
 
 from . import winutil
 from .common import make_direct_opener, make_url_opener, parse_iso
+from .pace import FIVE_H, WEEK_S
 
 LS_SERVICE = "exa.language_server_pb.LanguageServerService"
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
@@ -199,6 +200,7 @@ def parse_quota_summary(payload):
                 "resets_at": _parse_reset(b.get("resetTime")),
                 "unit": "%",
                 "detail": "已达上限" if frac <= 0.0001 else "",
+                "length_s": FIVE_H if kind == "session" else WEEK_S,
             }
             (sess if kind == "session" else week).append(win)
         out.extend(sess)

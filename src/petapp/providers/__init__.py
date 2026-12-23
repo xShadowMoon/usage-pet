@@ -25,6 +25,7 @@ import urllib.request
 
 from PySide6.QtCore import QObject, Signal
 
+from .. import presence
 from ..common import fmt_span, make_url_opener
 
 # 拿不到数据的原因：界面上按这个显示灰色格子里的那句话
@@ -465,7 +466,9 @@ class PollingProvider(Provider):
                 due = self._due
                 last_try = self._last_try
                 seq = self._force_seq
-            if now >= due and now - last_try >= self.MIN_GAP_S:
+                resets = [w.get("resets_at") for w in self.windows]
+            held = presence.hold(last_try, resets, now)      # 点了刷新时 last_try 是 0，不受影响
+            if now >= due and now - last_try >= self.MIN_GAP_S and not held:
                 next_due = self.poll_once(now)
                 with self._lock:
                     if self._force_seq == seq:
@@ -475,6 +478,8 @@ class PollingProvider(Provider):
                         self._last_try = 0.0
                 continue
             wait_s = max(0.2, min(60.0, max(due - now, self.MIN_GAP_S - (now - last_try))))
+            if held:
+                wait_s = 60.0
             if ev.is_set():
                 break
             wake.wait(wait_s)

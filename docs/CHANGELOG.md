@@ -2,6 +2,21 @@
 
 All notable changes to **Usage Pet** (formerly Claude Pet) are documented in this file.
 
+## v1.3.0 (2026-12-23)
+> Updating from v1.1.7 or older still runs the old update script. Close Claude Code before updating, so its hooks cannot start the pet halfway.
+
+- **feat(alerts)**: The pet warns when a limit is being used clearly faster than its time passes, for example 70% used after 40% of the 5 hours. It warns once per window, also after a restart, and has its own switch on the settings page. It replaces the fixed notices at 50% of the 5-hour and 75% of the weekly Claude limit. Existing installs keep it off if quota alerts were off.
+- **feat(quota)**: Quota bars carry a time mark that shows how much should be left at an even pace.
+- **feat(polling)**: Quotas are queried at most every 25 minutes while the screen is locked or the computer has been idle for 10 minutes and no AI session is working. Everything is refreshed on return.
+- **feat(status)**: The list says when the official status page of Claude, OpenAI Codex or GitHub Copilot reports a problem, and when the platform is fine but the pet got no data. The pages are read every 10 minutes without any personal data, and this can be turned off on the connection health page.
+- **feat(settings)**: Settings alone can be exported to a `.json` file and imported on another computer. Keys, the webhook address, the proxy, window positions and statistics are left out. The full `.zip` backup is unchanged, except that the pet restarts after restoring one so that every setting takes effect.
+- **fix(alerts)**: Low Claude quota alerts are also sent to system notifications and the webhook, like those of the other platforms.
+- **fix(sync)**: The reporter for other computers no longer counts the part of a forked Codex session that was copied from the original.
+- **fix(deepseek)**: The low balance alert is not repeated after every restart.
+- **fix(custom)**: The Zhipu and MiniMax presets use the balance addresses that current third-party tools use. The old ones could not be found in any documentation. Existing entries are not changed, so pick the preset again if yours does not work. Neither has been checked with a real account yet, and the presets say so.
+- **fix(custom)**: Errors that an API returns inside a successful reply, as Zhipu and MiniMax do, are shown as a wrong key or a service error instead of a missing field.
+- **fix(panel)**: The forecast on the list names the limit it is about.
+
 ## v1.2.0 (2026-12-23)
 > Updating from v1.1.7 or older still runs the old update script. Close Claude Code before updating, so its hooks cannot start the pet halfway.
 

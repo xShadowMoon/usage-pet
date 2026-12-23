@@ -8,7 +8,7 @@ at 是最近一次成功的 Unix 秒，没有就是 None；fix 是按钮上的�
 
 import os
 
-from . import agent_stats, common, install_hooks, ledger
+from . import agent_stats, common, install_hooks, ledger, presence, service_status
 
 API_LATE_S = 45 * 60        # 接口平时 5 到 15 分钟问一次，超过这么久没成功就提醒
 CODEX_LATE_S = 15 * 60
@@ -82,7 +82,7 @@ def _codex_row(codex, now):
         return _row("codex", "Codex 额度", "warn" if at and now - at < CODEX_LATE_S else "bad", codex.quota_error, at, "重试")
     if not at:
         return _row("codex", "Codex 额度", "warn", "还没问到过", None, "重试")
-    late = now - at > CODEX_LATE_S
+    late = now - at > CODEX_LATE_S and not presence.settling(now)
     return _row("codex", "Codex 额度", "warn" if late else "good", "好一会儿没更新了" if late else "正常", at,
                 "重试" if late else "")
 
@@ -100,6 +100,21 @@ def _provider_row(pid, p, now):
     if kind in ("key", "nokey", "login", "expired", "verify", "off"):
         return _row(rid, st["name"], "off" if kind == "off" else "bad", text or "需要重新配置", at, "去配置")
     return _row(rid, st["name"], "warn" if st.get("ok") else "bad", text or "接口出错", at, "重试")
+
+
+def _status_rows(status, now):
+    """各家官方状态页：平台自己出故障时，桌宠修不了，只能等。"""
+    rows = []
+    for kind, r in status.results.items():
+        name = service_status.SERVICES[kind][0] + " 官方状态"
+        level = status.level(kind, now)
+        if level is None:
+            rows.append(_row("status:" + kind, name, "off", r.get("error") or "还没问到过", r.get("at")))
+        elif level:
+            rows.append(_row("status:" + kind, name, "warn" if level < 4 else "bad", status.text(kind, now), None, "看状态页"))
+        else:
+            rows.append(_row("status:" + kind, name, "good", "平台正常", r.get("at")))
+    return rows
 
 
 def collect(pet, now):
@@ -121,13 +136,15 @@ def collect(pet, now):
             _agent_row("gemini_cli", "Gemini CLI 事件", agent_stats.gemini_hooks_status, port, seen.get("gemini_cli")),
             _agent_row("cursor", "Cursor 事件", agent_stats.cursor_hooks_status, port, seen.get("cursor"))) if r]
     rows += [_provider_row(pid, p, now) for pid, p in pet.providers.items() if p.kind not in ("claude", "codex")]
+    if getattr(pet, "service_status", None) is not None:
+        rows += _status_rows(pet.service_status, now)
     for name, (at, why) in sorted(common.SAVE_ERRORS.items()):
         rows.append(_row("save:" + name, f"保存 {name}", "bad", f"没存上：{why}"))
     return rows
 
 
 def fix(pet, rid):
-    """修一行。返回 (有没有动手, 说明)；"去配置"这类要人来填的由界面打开对应页面。"""
+    """修一行。返回 (有没有动手, 说明)；"去配置""看状态页"这类要人来做的由界面打开对应页面。"""
     if rid == "claude_hook":
         return pet.connect_claude_hooks(quiet=True)
     if rid == "claude_api":
@@ -161,5 +178,5 @@ def fix_all(pet, rows):
         return "没修好：" + "；".join(failed)
     if todo:
         return f"处理了 {len(todo)} 项，稍等几秒看结果"
-    left = [r["name"] for r in rows if r["fix"] and r["level"] in ("warn", "bad")]
+    left = [r["name"] for r in rows if r["fix"] and r["level"] in ("warn", "bad") and r["fix"] != "看状态页"]
     return "要你来处理：" + "、".join(left) if left else "都正常，没有要修的"

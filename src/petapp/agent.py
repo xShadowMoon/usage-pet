@@ -128,6 +128,9 @@ class Scanner:
         self.sent = state.setdefault("sent", {})          # 哈希 -> [tokens..., 日期]，推过的
         self.titles = state.setdefault("titles", {})
         self.title_sent = state.setdefault("title_sent", {})
+        # Codex 见过的累计数 -> 时间：分叉出来的会话会把原会话的累计数抄一遍，靠它认出来
+        self.rebuild_totals = "codex_totals" not in state
+        self.totals = state.setdefault("codex_totals", {})
         self.send_titles = send_titles
 
     def scan(self):
@@ -136,10 +139,47 @@ class Scanner:
             for path in glob.glob(os.path.join(root, "**", "*.jsonl"), recursive=True):
                 new += self._file(path, self._claude_line)
         croot = codex_root()
-        for folder in ("sessions", "archived_sessions"):
-            for path in glob.glob(os.path.join(croot, folder, "**", "*.jsonl"), recursive=True):
-                new += self._file(path, self._codex_line)
+        # 按文件名（开头是时间）从早到晚读，原会话总在分叉出来的会话前面
+        paths = sorted((path for folder in ("sessions", "archived_sessions")
+                        for path in glob.glob(os.path.join(croot, folder, "**", "*.jsonl"), recursive=True)),
+                       key=lambda path: (os.path.basename(path), path))
+        if self.rebuild_totals:
+            self.rebuild_totals = False
+            for path in paths:
+                self._recall_totals(path)
+        for path in paths:
+            new += self._file(path, self._codex_line)
         return new
+
+    def _recall_totals(self, path):
+        """旧版上报器没记累计数：升级后把已经读过的部分补记一遍，不重新上报。"""
+        info = self.files.get(os.path.normcase(os.path.abspath(path))) or {}
+        end = int(info.get("pos") or 0)
+        try:
+            if not end or os.path.getmtime(path) < time.time() - KEEP_DAYS * 86400:
+                return
+            with open(path, "rb") as fh:
+                while fh.tell() < end:
+                    line = fh.readline()
+                    if not line:
+                        break
+                    if b'"total_token_usage"' not in line:
+                        continue
+                    try:
+                        data = json.loads(line)["payload"]["info"]
+                        self._know_total(codex_tokens(data["total_token_usage"]), time.time())
+                    except (ValueError, KeyError, TypeError):
+                        continue
+        except OSError:
+            pass
+
+    def _know_total(self, total, at):
+        """记下一个累计数，返回以前是不是见过。"""
+        key = "/".join(str(v) for v in total)
+        if key in self.totals:
+            return True
+        self.totals[key] = int(at)
+        return False
 
     def _file(self, path, handler):
         key = os.path.normcase(os.path.abspath(path))
@@ -225,7 +265,11 @@ class Scanner:
             return 0
         typ = o.get("type")
         if typ == "session_meta":
-            info["sid"] = p.get("id") or info.get("sid") or ""
+            if info.get("sid"):
+                return 0                      # 分叉的会话会把原会话的头也抄进来，只认第一个
+            info["sid"] = p.get("id") or ""
+            source = p.get("source")
+            info["fork"] = bool(p.get("forked_from_id") or isinstance(source, dict) and "subagent" in source)
             cwd = str(p.get("cwd") or "").replace("\\", "/").rstrip("/")
             info["proj"] = cwd.rsplit("/", 1)[-1] if cwd else ""
             return 0
@@ -259,11 +303,14 @@ class Scanner:
             prev = info.get("prev") or [0, 0, 0, 0]
             if isinstance(total, dict):
                 cur = codex_tokens(total)
+                known = self._know_total(cur, parse_iso(o.get("timestamp")) or time.time())
                 if sum(cur[:2]) < sum(prev[:2]):
                     prev = [0, 0, 0, 0]       # Codex 重启后累计数会从头算
                 if sum(cur[:2]) <= sum(prev[:2]):
                     return 0                  # 累计数没变，是重复的快照或者新格式已经算过
                 info["prev"] = cur
+                if known and info.get("fork"):
+                    return 0                  # 从原会话抄来的，原会话那边已经算过
                 vals = codex_tokens(last) if isinstance(last, dict) else [max(0, a - b) for a, b in zip(cur, prev)]
                 mark = [o.get("timestamp"), cur]
             elif isinstance(last, dict):
@@ -305,6 +352,9 @@ class Scanner:
         edge = time.strftime("%Y-%m-%d", time.localtime(time.time() - KEEP_DAYS * 86400))
         for h in [h for h, v in self.sent.items() if v[-1] < edge]:
             del self.sent[h]
+        old = time.time() - KEEP_DAYS * 86400
+        for key in [k for k, at in self.totals.items() if at < old]:
+            del self.totals[key]
 
 
 # ---------------------------------------------------------------------------

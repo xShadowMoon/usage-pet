@@ -8,6 +8,7 @@
     panel.py      用量面板
 """
 
+import json
 import math
 import os
 import random
@@ -32,7 +33,7 @@ from PySide6.QtWidgets import (QApplication, QFileDialog, QInputDialog, QMenu, Q
                                QSystemTrayIcon, QWidget)
 
 from . import updater, winutil
-from .ambient import Ambient
+from .ambient import Ambient, idle_seconds
 from .animator import Animator
 from .approval import ApprovalCard
 from .bubble import Bubble, WhatsNewCard
@@ -51,7 +52,7 @@ from .states import (
     STATES,
     WALK_STATES,
 )
-from . import agent_stats, backup, cc_status, hotkeys, ledger, usage_cli, whats_new
+from . import agent_stats, backup, cc_status, hotkeys, ledger, pace, portable, presence, service_status, usage_cli, whats_new
 from . import providers as quota_providers
 from . import sync_hub
 from .secret_store import SecretStore
@@ -189,6 +190,9 @@ class Pet(QWidget):
         self.focus_minutes = int(st.value("focus_minutes", 25))
         self.hud_on = st.value("hud", True, type=bool)
         self.quota_alerts_on = st.value("quota_alerts", True, type=bool)
+        # 默认跟着额度提醒走：以前关掉提醒的人，不会因为多了这一项又开始收到
+        self.pace_alerts_on = st.value("pace_alerts", self.quota_alerts_on, type=bool)
+        self.service_status_on = st.value("service_status", True, type=bool)
         self.fetch_quota_on = st.value("fetch_quota", True, type=bool)
         self.cli_fallback_on = st.value("cli_fallback", True, type=bool)
         self.sync_hub_on = st.value("sync_hub", False, type=bool)
@@ -423,6 +427,8 @@ class Pet(QWidget):
         _acfg = sync_agent_mod.load_config()
         if self.ai_mode_on and _acfg.get("enabled") and _acfg.get("hub") and _acfg.get("secret"):
             self.sync_agent.start(_acfg)
+        self.service_status = service_status.ServiceStatus(self._status_kinds)
+        self._apply_service_status()
         self.hotkeys = hotkeys.GlobalHotkeyManager(QApplication.instance())
         self._apply_hotkeys()
         app_inst = QApplication.instance()
@@ -782,6 +788,7 @@ class Pet(QWidget):
                            else f"Codex {w['label']}只剩 {max(0, 100-used):.0f}% 了")
                     self.say(msg, 5500)
                     self.notify_external("额度提醒", msg, event="quota")
+        self._check_pace("codex", "codex", [(f"Codex {w['label']}额度", w) for w in (five, week) if w])
         self._update_tray(force_tip=True)
 
     def _enrich(self, sid):
@@ -1138,6 +1145,8 @@ class Pet(QWidget):
         now = time.time()
         extra = [p.state(now) for p in self.providers.values() if p.kind not in ("claude", "codex")]
         self.hud.set_extra_providers(extra)
+        for st in extra:
+            self._check_pace(st["id"], st["kind"], [(f"{st['name']} {w['label']}", w) for w in st["windows"]])
         self._update_tray(force_tip=True)
 
     def set_proxy_url(self, url):
@@ -1537,16 +1546,16 @@ class Pet(QWidget):
                 if week.get("used", 0) >= 100:
                     forecasts["claude"] = "⚠ 本周额度已耗尽"
                 elif weta and wreset and weta < wreset - now:
-                    forecasts["claude"] = f"⚠ 预计 {fmt_span(weta)} 用完"
+                    forecasts["claude"] = f"⚠ 本周额度预计 {fmt_span(weta)}后用完"
                 elif weta:
-                    forecasts["claude"] = "✓ 够用到重置"
+                    forecasts["claude"] = "✓ 本周额度够用到重置"
             elif five is not None:
                 eta = self.usage.predict("five_hour")
                 freset = five.get("resets_at")
                 if eta and freset and eta < freset - now:
-                    forecasts["claude"] = f"⚠ 预计 {fmt_span(eta)} 用完"
+                    forecasts["claude"] = f"⚠ 5 小时额度预计 {fmt_span(eta)}后用完"
                 elif eta:
-                    forecasts["claude"] = "✓ 够用到重置"
+                    forecasts["claude"] = "✓ 5 小时额度够用到重置"
         except Exception:
             pass
 
@@ -1618,6 +1627,8 @@ class Pet(QWidget):
         want = bool(enabled)
         self.ai_mode_on = want
         self.settings.setValue("ai_mode_on", want)
+        if getattr(self, "service_status", None) is not None:
+            self._apply_service_status()
         if not want:
             try:
                 self.usage.stop(wait=False)
@@ -2223,8 +2234,12 @@ class Pet(QWidget):
             tip=self.usage.tooltip(),
             after_reset=bool(five and five.get("after_reset")),
         )
-        self._check_quota_alerts(five, week, [w for w in self.usage.windows()
-                                              if w["key"].startswith("seven_day_") and w["label"].startswith("本周")])
+        models = [w for w in self.usage.windows()
+                  if w["key"].startswith("seven_day_") and w["label"].startswith("本周")]
+        self._check_quota_alerts(five, week, models)
+        self._check_pace("claude", "claude", [
+            *((name, w) for name, w in (("5 小时额度", five), ("本周额度", week)) if w),
+            *((f"{w['label'].replace(' · ', ' ')} 额度", w) for w in models)])
         self._update_tray(force_tip=True)
         STATUS["usage"] = self.usage.cli_summary()
 
@@ -2260,6 +2275,7 @@ class Pet(QWidget):
     def _check_quota_alerts(self, five, week, models=()):
         quiet = time.time() - self._started_at < 20      # 刚启动先记个底，别一上来就念叨
         low = self.alert_low_pct("claude")
+        by_pace = getattr(self, "pace_alerts_on", False)     # 有了按节奏的提醒，就不再固定在 50% / 75% 念一次
         for key, win, early in (("five_hour", five, 50), ("seven_day", week, 75),
                                 *((w["key"], w, None) for w in models)):
             if win is None:
@@ -2268,7 +2284,7 @@ class Pet(QWidget):
             reset = win.get("resets_at") or 0
             prev = self._last_quota.get(key)
             self._last_quota[key] = (used, reset)
-            level = quota_providers.alert_level(used, low, early)
+            level = quota_providers.alert_level(used, low, None if by_pace else early)
             if prev is not None:
                 pu, pr = prev
                 if (reset and pr and reset - pr > 1800) or pu - used >= 20:
@@ -2295,6 +2311,31 @@ class Pet(QWidget):
                 if week is not None:
                     msg += f"，本周还剩 {max(0, 100 - week['used']):.0f}%"
                 QTimer.singleShot(2600, lambda m=msg: self.say(m, 4500))
+
+    def _check_pace(self, pid, kind, named_windows):
+        """额度用得比时间快就提醒，同一个窗口只提醒一次（记在设置里，重启也不重复）。"""
+        now = time.time()
+        if not self.pace_alerts_on or self.dnd or now - self._started_at < 20:
+            return
+        for name, win in named_windows:
+            fast = pace.too_fast(win, now, self.alert_low_pct(kind))
+            if fast is None:
+                continue
+            key, reset = f"{pid}:{win['key']}", win["resets_at"]
+            try:
+                marks = json.loads(self.settings.value("pace_marks", "") or "{}")
+            except (TypeError, ValueError):
+                marks = {}
+            marks = {k: r for k, r in marks.items() if r > now}
+            if abs(marks.get(key, 0) - reset) < pace.length_of(win) / 2:      # 重置时间每次会差几秒
+                continue
+            marks[key] = reset
+            self.settings.setValue("pace_marks", json.dumps(marks))
+            msg = (f"{name}用得偏快：时间过了 {fast[0] * 100:.0f}%，已经用了 {win['used']:.0f}%，"
+                   f"照这速度约 {fmt_span(fast[1])}后用完")
+            self.play_once("wave", msg, hold_ms=6500)
+            self.notify_external("额度提醒", msg, event="quota")
+            return                      # 一次只说一条，别的下次再说
 
     def _announce_quota(self, key, win):
         used = win["used"]
@@ -2324,6 +2365,8 @@ class Pet(QWidget):
             else:
                 text, state = f"{name}已经用了 {used:.0f}%，{when} 重置", "wave"
         self.play_once(state, text, hold_ms=6000)
+        if state != "wave":
+            self.notify_external("额度提醒", text, event="quota")
 
     # ==================================================================
     # 每帧
@@ -2524,6 +2567,9 @@ class Pet(QWidget):
                 self.wellness.touch_daily_greeting(now)
         self._poll_wellness(now)
         self.tracker.cleanup(self.idle_cleanup_min * 60, now)
+        if getattr(self, "ai_mode_on", True) and now - getattr(self, "_presence_at", 0) > 5:
+            self._presence_at = now
+            self._update_presence(now)
         if getattr(self, "ai_mode_on", True) and now - getattr(self, "_status_files_at", 0) > 5:
             # hook 漏掉的"等你确认"，从 Claude Code 自己的状态文件里补上
             self._status_files_at = now
@@ -2571,6 +2617,32 @@ class Pet(QWidget):
         STATUS["geom"] = [self.x(), self.y(), self.width(), self.height()]
         self._update_tray()
         STATUS["sessions"] = self.tracker.snapshot(self.privacy)
+
+    def _status_kinds(self):
+        """要看哪几家的官方状态：只看现在用着的。"""
+        return [p.kind for p in list(self.providers.values()) if p.kind != "codex" or self.codex_on]
+
+    def set_service_status(self, on):
+        self.service_status_on = bool(on)
+        self.settings.setValue("service_status", self.service_status_on)
+        self._apply_service_status()
+
+    def _apply_service_status(self):
+        if self.service_status_on and self.ai_mode_on:
+            self.service_status.start()
+        else:
+            self.service_status.stop()
+
+    def _update_presence(self, now):
+        """锁屏或离开、又没有 AI 在干活时额度少问；回来马上补问一次。"""
+        working = bool(self.tracker.busy()) or any(st != "waiting" for st in self._agent_states_now())
+        if presence.update(presence.screen_locked(), idle_seconds(), working, now) > 60:
+            self.usage.refresh_quota()
+            if self.codex_on:
+                self.codex.refresh_quota()
+            for p in self.providers.values():
+                if p.kind not in ("claude", "codex"):
+                    p.refresh()
 
     def _refresh_views(self):
         self._update_tray(force_tip=True)
@@ -5185,9 +5257,57 @@ class Pet(QWidget):
             self.panel.refresh()
         self.play_once(
             "cheer",
-            f"备份恢复完成（{res.get('data_count', 0)} 个数据 · {res.get('skin_files', 0)} 个皮肤文件）",
+            f"备份恢复完成（{res.get('data_count', 0)} 个数据 · {res.get('skin_files', 0)} 个皮肤文件），马上重启让设置全部生效",
             hold_ms=4200,
         )
+        QTimer.singleShot(4500, self.restart_app)
+        return True
+
+    def export_settings_interactive(self):
+        from PySide6.QtWidgets import QMessageBox
+        path, _ = QFileDialog.getSaveFileName(
+            self.panel or self, "导出设置", f"usage-pet-settings-{time.strftime('%Y%m%d')}.json", "设置文件 (*.json)")
+        if not path:
+            return False
+        if not path.lower().endswith(".json"):
+            path += ".json"
+        try:
+            count = portable.export(path, self._collect_settings_dict(), self.wellness.prefs)
+        except OSError as exc:
+            QMessageBox.warning(self.panel or self, "导出失败", str(exc))
+            return False
+        self.say(f"已导出 {count} 项设置，不含密钥。拿到另一台电脑点「导入设置」就行", 5000)
+        return True
+
+    def import_settings_interactive(self):
+        from PySide6.QtWidgets import QMessageBox
+        from . import dialogue
+        path, _ = QFileDialog.getOpenFileName(self.panel or self, "选择导出的设置文件", "", "设置文件 (*.json)")
+        if not path:
+            return False
+
+        def has_secret(conf):
+            key = "deepseek_api_key" if conf["kind"] == "deepseek" else "custom_" + str(conf["id"])
+            return bool(self.secrets.get(key))
+
+        try:
+            values, wellness, notes = portable.plan(
+                path, self._collect_settings_dict(), {s["id"] for s in self.anim.available_skins()}, has_secret,
+                has_custom_pack=bool(dialogue.load_custom_pack()))
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self.panel or self, "导入失败", str(exc))
+            return False
+        text = f"会用文件里的 {len(values)} 项设置覆盖这台电脑的，然后重启桌宠。统计数据、窗口位置、代理和密钥不动。"
+        if notes:
+            text += "\n\n" + "\n".join("· " + n for n in notes)
+        if QMessageBox.question(self.panel or self, "导入设置", text + "\n\n继续吗？",
+                                QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+            return False
+        for key, val in values.items():
+            self.settings.setValue(key, val)
+        self.wellness.update_prefs(**wellness)
+        self.settings.sync()
+        self.restart_app()          # 有些设置只在启动时读，重启一次最稳妥
         return True
 
     # ==================================================================
@@ -5225,6 +5345,7 @@ class Pet(QWidget):
             p.stop()
         if getattr(self, "strip", None) is not None:
             self.strip.hide()
+        self.service_status.stop()
         if getattr(self, "sync_agent", None) is not None:
             self.sync_agent.stop()
         if self.sync is not None:

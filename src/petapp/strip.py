@@ -25,7 +25,7 @@ from PySide6.QtGui import (QAction, QColor, QFont, QFontMetrics, QLinearGradient
                            QPainter, QPainterPath, QPen)
 from PySide6.QtWidgets import QApplication, QMenu, QWidget
 
-from . import brand_icons, winutil
+from . import brand_icons, pace, winutil
 from .common import (BAD, GOOD, WARN, WEEK, WEEKDAYS, fmt_clock, fmt_hm, fmt_money, fmt_span, fmt_tokens,
                      get_accent_color, get_theme, is_dark_theme, is_glass_theme, palette, provider_rgb)
 from .providers import win_value_text
@@ -264,6 +264,7 @@ def cell_model(state, now=None, countdown=True):
             "reset_short": "",
             "reset_clock": "",
             "detail": w.get("detail") or "",
+            "mark": pace.mark(w, now),
         }
         if w.get("resets_at") and w["resets_at"] > now:
             hm = fmt_hm(w["resets_at"] - now)
@@ -1527,17 +1528,20 @@ class QuotaStrip(QWidget):
         )
         brand_icons.paint_brand_icon(p, kind or icon, icon_r, grey=grey, name=name)
 
-    def _bar(self, p, rect, frac, level, rgb_override=None):
+    def _bar(self, p, rect, frac, level, rgb_override=None, mark=None):
         p.setPen(Qt.NoPen)
         p.setBrush(QColor(*palette()["bar_bg"]))
         rad = rect.height() / 2
         p.drawRoundedRect(rect, rad, rad)
-        if frac is None or frac <= 0:
-            return
-        fill = QRectF(rect.left(), rect.top(), max(rect.height(), rect.width() * min(1.0, frac)), rect.height())
-        col = rgb_override if rgb_override is not None else LEVEL_RGB.get(level, LEVEL_RGB["none"])
-        p.setBrush(QColor(*col))
-        p.drawRoundedRect(fill, rad, rad)
+        if frac is not None and frac > 0:
+            fill = QRectF(rect.left(), rect.top(), max(rect.height(), rect.width() * min(1.0, frac)), rect.height())
+            col = rgb_override if rgb_override is not None else LEVEL_RGB.get(level, LEVEL_RGB["none"])
+            p.setBrush(QColor(*col))
+            p.drawRoundedRect(fill, rad, rad)
+        if mark is not None:            # 时间刻度：匀速用的话现在该剩到这里
+            p.setBrush(QColor(*palette()["ink"]))
+            x = rect.left() + min(rect.width() - 2, rect.width() * mark)
+            p.drawRect(QRectF(x, rect.top() - 2, 2, rect.height() + 4))
 
     # ---------------- Paint 分发 ----------------
 
@@ -2036,7 +2040,8 @@ class QuotaStrip(QWidget):
         p.setPen(QColor(*pal["ink"]))
         p.drawText(QRectF(x + w * 0.42, y, w * 0.58, 15), Qt.AlignRight | Qt.AlignVCenter, row["value"])
         bar_rgb = LEVEL_RGB["none"] if row["level"] == "none" else BAD if row["level"] == "bad" else (WARN if row["level"] == "warn" else rgb)
-        self._bar(p, QRectF(x, y + 18, w, 5), row["frac"], row["level"], rgb_override=bar_rgb)
+        self._bar(p, QRectF(x, y + 18, w, 5), row["frac"], row["level"], rgb_override=bar_rgb,
+                  mark=row["mark"])
         sub = row["reset_short"] if self.prefs.countdown else ""
         if row["detail"]:
             sub = (sub + " · " if sub else "") + row["detail"]
@@ -2122,7 +2127,7 @@ class QuotaStrip(QWidget):
             p.drawText(QRectF(r.left(), y, r.width(), 16), Qt.AlignLeft | Qt.AlignVCenter, row["label"])
             p.setPen(QColor(*pal["ink"]))
             p.drawText(QRectF(r.left(), y, r.width(), 16), Qt.AlignRight | Qt.AlignVCenter, row["value"])
-            self._bar(p, QRectF(r.left(), y + 19, r.width(), 4), row["frac"], row["level"])
+            self._bar(p, QRectF(r.left(), y + 19, r.width(), 4), row["frac"], row["level"], mark=row["mark"])
             sub = row["reset"] if self.prefs.countdown else ""
             if row["detail"]:
                 sub = (sub + "  " if sub else "") + row["detail"]

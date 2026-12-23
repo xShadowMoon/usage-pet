@@ -27,7 +27,7 @@ from collections import deque
 
 from PySide6.QtCore import QObject, Signal
 
-from . import __version__, claude_auth, price_feed, usage_cli
+from . import __version__, claude_auth, presence, price_feed, usage_cli
 from .common import (claude_home, data_path, day_key, fmt_ago, fmt_clock, fmt_money,
                      fmt_span, fmt_tokens, load_json, make_url_opener, parse_iso, save_json)
 
@@ -1157,6 +1157,7 @@ class UsageHub(QObject):
         self.api_ok_at = 0.0                # 上次问成的时间
         self._last_poll = time.time()       # 上次真正去问接口的时间，状态栏推送不算
         self._last_fetch = 0.0
+        self._qforce = False                # 用户点了刷新：人不在时的少查规则不管用
         self._tasks = []
         self._tlock = threading.Lock()
         self._qlock = threading.Lock()
@@ -1204,6 +1205,8 @@ class UsageHub(QObject):
     def refresh_quota(self, force=False):
         now = time.time()
         due = now if force else max(now, self._last_fetch + QUOTA_MIN_GAP_S)
+        if force:
+            self._qforce = True
         if force or due < self._qdue:
             self._qdue = due
         self._qwake.set()
@@ -1685,6 +1688,11 @@ class UsageHub(QObject):
             if not self.fetch_enabled:
                 self._qdue = time.time() + 30
                 continue
+            resets = [w.get("resets_at") for w in (self.quota or {}).get("windows") or []]
+            if not self._qforce and presence.hold(self._last_fetch, resets):
+                wake.wait(60)
+                continue
+            self._qforce = False
             due, backoff = self._quota_once(backoff)
             if stop.is_set():
                 break
