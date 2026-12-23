@@ -2,7 +2,9 @@
 
 All notable changes to **Usage Pet** (formerly Claude Pet) are documented in this file.
 
-## Unreleased
+## v1.1.8 (2026-12-23)
+> Upgrading from v1.1.7 or older still runs the old update script. Close Claude Code before updating, so its hooks cannot start the pet halfway.
+
 - **feat(health)**: Settings has a new "连接健康" page that lists every data source with its last success, the reason when it fails, and a one-click repair.
 - **feat(quota)**: The Claude quota page draws the 5-hour and weekly usage of the last 24 hours and marks each reset.
 - **feat(prices)**: The price table can be updated from Anthropic's official pricing page, by hand or weekly (off by default). Prices edited by hand always win, and a page that cannot be read or looks wrong is ignored.
