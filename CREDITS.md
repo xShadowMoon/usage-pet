@@ -4,15 +4,15 @@
 
 ---
 
-## 1. 内置原创像素角色素材
+## 1. 内置像素角色素材
 
-以下全部角色素材均为本仓库作者（**xShadowMoon**）**原创设计并制作**的 16-bit 像素精灵动画，随本仓库及官方 Release 压缩包免费分发，供所有用户开箱即用：
+以下 16-bit 像素精灵动画均由本仓库作者（**xShadowMoon**）制作，随本仓库及官方 Release 压缩包免费分发，供所有用户开箱即用：
 
-- **`assets/default/01_dizzy.gif` ~ `09_walk_left.gif` & `app.ico`**：默认原创银发小魔女像素角色 **Hanaki（花木）**（含 9 套状态动作与多尺寸应用图标，原图总览见 [`docs/hanaki_spritesheet.png`](docs/hanaki_spritesheet.png)）。
+- **`assets/default/01_dizzy.gif` ~ `09_walk_left.gif` & `app.ico`**：默认银发小魔女像素角色 **Hanaki（花木）**（含 9 套状态动作与多尺寸应用图标，原图总览见 [`docs/hanaki_spritesheet.png`](docs/hanaki_spritesheet.png)）。**形象来自主播 雾冬Hanaki，是非官方粉丝作品。**
 - **`assets/presets/cat/`**：内置原创像素角色 **像素橘猫（Pixel Cat）**。
 - **`assets/presets/bot/`**：内置原创像素角色 **赛博小机（Cyber Bot）**。
 
-> **使用边界**：内置默认角色素材随软件免费分发；如需用于商业再分发或二次创作，请遵守仓库 [`LICENSE`](LICENSE) 并保留作者署名。
+> **使用边界**：像素橘猫与赛博小机如需用于商业再分发或二次创作，请遵守仓库 [`LICENSE`](LICENSE) 并保留作者署名。Hanaki 的形象不属于本仓库作者，不在 `LICENSE` 的授权范围内；本项目与 雾冬Hanaki 本人没有隶属、合作或背书关系。
 
 ---
 

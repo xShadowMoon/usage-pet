@@ -7,7 +7,7 @@ __pycache__/
 # 装 hook 时按本机路径生成
 wake.vbs
 
-# 角色素材：默认原创像素角色随仓库分发（assets/default/），用户自定义的外部素材不提交
+# 角色素材：默认像素角色随仓库分发（assets/default/），用户自定义的外部素材不提交
 assets/*
 !assets/README.md
 !assets/default/

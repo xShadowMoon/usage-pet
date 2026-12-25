@@ -45,7 +45,7 @@ QUICKSTART_TEXT = """\
 Usage Pet 桌面宠物与全平台 AI 实时额度悬浮条（Windows 免安装便携版）
 ========================================================================
 
-本便携版已内置运行环境与 3 套原创 16-bit 像素风角色，无需安装 Python，解压即用！
+本便携版已内置运行环境与 3 套 16-bit 像素风角色，无需安装 Python，解压即用！
 
 怎么开始（只需一步）：
 1. 直接双击 usage-pet.exe 启动 Usage Pet。
@@ -100,7 +100,7 @@ def stage_extras(bundle_dir, root=ROOT):
         shutil.copy2(prompts_src, os.path.join(docs_dst, "ASSET-PROMPTS.md"))
 
     # 顶层 assets/ 只放 README.md（不把本机临时测试的第三方外部 GIF 打进去），
-    # 仅打包内置原创默认角色 assets/default/*.gif 与应用图标 app.ico
+    # 仅打包内置默认角色 assets/default/*.gif 与应用图标 app.ico
     assets_dst = os.path.join(bundle_dir, "assets")
     os.makedirs(assets_dst, exist_ok=True)
     for existing in os.listdir(assets_dst):

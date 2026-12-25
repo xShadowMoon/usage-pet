@@ -18,7 +18,7 @@ usage-pet/
 │   └── providers/       # 可插拔额度来源（claude / codex / antigravity / copilot / deepseek / custom）
 ├── packaging/           # PyInstaller 配置（usage-pet.spec）、Inno Setup（usage-pet.iss）与 ZIP 脚本（build_release.py）
 ├── scripts/             # Windows `.bat`/`.cmd` 与 Unix `.sh` 启动/hook 包装脚本
-├── assets/              # 内置原创像素角色（default/、presets/）与官方品牌图标（brands/）
+├── assets/              # 内置像素角色（default/、presets/）与官方品牌图标（brands/）
 ├── docs/                # 分层文档（配置、开发、AI 提示词、更新日志）
 ├── tests/               # 单元测试（零 Pillow 依赖，无头 offscreen 执行）
 ├── .github/             # CI/CD 工作流、Issue 表单模板与 PR 模板

@@ -18,7 +18,7 @@ usage-pet/
 │   └── providers/       # Pluggable quota providers (claude, codex, antigravity, copilot, deepseek, custom)
 ├── packaging/           # PyInstaller spec (`usage-pet.spec`), Inno Setup (`usage-pet.iss`) & ZIP builder (`build_release.py`)
 ├── scripts/             # Windows `.bat`/`.cmd` and Unix `.sh` launcher & hook scripts
-├── assets/              # Built-in original pixel pets (`default/`, `presets/`) & brand icons (`brands/`)
+├── assets/              # Built-in pixel pets (`default/`, `presets/`) & brand icons (`brands/`)
 ├── docs/                # Layered user, configuration, development & prompt documentation
 ├── tests/               # Unit tests (no Pillow dependency; single QApplication in test_strip.py)
 ├── .github/             # CI/CD workflows, issue templates & PR template

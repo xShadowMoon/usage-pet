@@ -2,7 +2,7 @@
 """解码、缩放并复用角色 GIF 动画，支持多套皮肤随时切换。
 
 皮肤目录约定：
-- assets/default/        : 内置原创 16-bit 像素默认角色（skin_id = "default"）
+- assets/default/        : 内置 16-bit 像素默认角色（skin_id = "default"）
 - assets/skins/<名字>/    : 用户保存的多套独立皮肤（skin_id = "skins/<名字>"）
 - assets/*.gif           : 兼容旧版直接放在根目录的自定义素材（skin_id = "root"）
 

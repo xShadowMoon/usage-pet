@@ -43,7 +43,7 @@ docs(readme): split user quickstart into bilingual README and docs/
 - `src/petapp/` — All Python application source code, quota providers, and CLI entrypoints.
 - `packaging/` — PyInstaller spec (`usage-pet.spec`), Inno Setup installer script (`usage-pet.iss`), and portable ZIP builder (`build_release.py`).
 - `scripts/` — Windows `.bat`/`.cmd` and Unix `.sh` launcher/hook shims.
-- `assets/` — Built-in original pixel pets (`default/`, `presets/`) and official brand icons (`brands/`). Never commit third-party copyrighted sprite assets.
+- `assets/` — Built-in pixel pets (`default/`, `presets/`) and official brand icons (`brands/`). Never commit third-party copyrighted sprite assets.
 - `docs/` — Layered guides (`CONFIGURATION`, `DEVELOPMENT`, `ASSET-PROMPTS`, `CHANGELOG`).
 - `tests/` — Unit tests (must pass on both Ubuntu and Windows with `QT_QPA_PLATFORM=offscreen` and zero Pillow dependency).
 
